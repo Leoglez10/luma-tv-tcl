@@ -34,6 +34,8 @@ final class WidgetBoard extends FrameLayout {
         SharedPreferences prefs();Activity activity();
         /** A dimmed full-screen layer for a panel; Back closes it, and focus returns where it was. */
         FrameLayout overlay();void closeOverlay();
+        /** The picture behind Home while its show has the focus; null brings the wallpaper back. */
+        void backdrop(android.graphics.Bitmap art);
     }
     static String title(String id){switch(id){case "house":return "Smart Home";case "inputs":return "Inputs";case "upnext":return "Up Next";case "weather":return "Weather";case "lights":return "Luces";case "music":return "Now Playing";default:return "Control";}}
     static String glyph(String id){switch(id){case "house":return "home";case "inputs":return "hdmi";case "upnext":return "tv";case "weather":return "partly";case "lights":return "bulb";case "music":return "note";default:return "gear";}}

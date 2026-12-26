@@ -302,6 +302,50 @@ public final class MainActivity extends Activity {
     private boolean minimalHome(){return page.equals("home")&&homeLayout()==WALLPAPER_ONLY;}
     private boolean compactHome(){return page.equals("home")&&homeLayout()==THREE_APPS;}
     private void focusMinimalNavigation(){tabs.get(1).requestFocus();}
+    /* ---------- App drawer: every app below the favourites, reached with Down (fork) ---------- */
+    /** The shelf's scroll view starts at DRAWER_Y, under the tab bar, and pads its favourites down to their place on
+     *  Home. Scrolling it opens the drawer: the rest of Home follows the scroll and fades. */
+    private static final float DRAWER_Y=88,SHELF_ROW=112;
+    private float drawerOpen;private AppGrid grid=new AppGrid(6,0);private ObjectAnimator drawerMove;
+    /** The smaller layouts keep the Apps tab. */
+    private boolean drawer(){return !Promo.on&&homeLayout()<=SIX_APPS;}
+    private void scrollDrawer(int row){
+        // The first two rows of the drawer fit without moving further; the favourites bring Home back.
+        int to=row==0?0:px(drawerOpen+Math.max(0,row-2)*SHELF_ROW);
+        if(drawerMove!=null)drawerMove.cancel();
+        if(!motion()){scroll.scrollTo(0,to);return;}
+        drawerMove=ObjectAnimator.ofInt(scroll,"scrollY",scroll.getScrollY(),to);drawerMove.setDuration(420);drawerMove.setInterpolator(ease);drawerMove.start();
+    }
+    private void drawerMoved(int y){
+        float open=Math.min(1,y/(float)px(drawerOpen));
+        for(int i=0;i<content.getChildCount();i++){
+            View v=content.getChildAt(i);if(v==scroll)continue;
+            // One cached layer while it moves: glass cards would blend again on every frame.
+            v.setLayerType(open>0&&open<1?View.LAYER_TYPE_HARDWARE:View.LAYER_TYPE_NONE,null);
+            v.setTranslationY(-y);v.setAlpha(Math.max(0,1-open*1.7f));
+        }
+        for(int i=0;i<rows.getChildCount();i++){
+            // The next row shows dimmed under the favourites; rows that pass the tab bar fade out.
+            View row=rows.getChildAt(i);float past=(row.getTop()-y)/(float)px(70);
+            row.setAlpha(Math.max(0,Math.min(1,1+past))*(i==0?1:.5f+.5f*open));
+        }
+    }
+    /* ---------- Backdrop: the picture of the show in focus, behind Home (fork) ---------- */
+    private final ImageView[] backdrops=new ImageView[2];private int backdropTop;private Bitmap backdropArt;
+    private final Runnable showBackdrop=()->{
+        Bitmap art=this.overlay!=null||!page.equals("home")?null:backdropArt;
+        ImageView old=backdrops[backdropTop],next=backdrops[backdropTop=1-backdropTop];
+        int fade=motion()?450:0;
+        next.animate().cancel();old.animate().cancel();
+        // The poster its card already holds, enlarged: soft like a blur, and no second picture in memory.
+        next.setImageBitmap(art);next.setColorFilter(light?0xC7F2F2F7:0xA6000000,PorterDuff.Mode.SRC_ATOP);next.setAlpha(0f);
+        if(art!=null)next.animate().alpha(1).setDuration(fade).start();
+        old.animate().alpha(0).setDuration(fade).setStartDelay(art==null?0:fade/2).withEndAction(()->old.setImageDrawable(null)).start();
+    };
+    private void backdrop(Bitmap art){
+        if(art==backdropArt)return;backdropArt=art;
+        handler.removeCallbacks(showBackdrop);handler.postDelayed(showBackdrop,280); // passing over cards shows nothing
+    }
     private int snowChoice(){return Math.max(0,Math.min(SNOW_CHOICES.length-1,prefs.getInt(SNOW,0)));}
     private boolean snowFalling(){return christmasMode()&&(snowChoice()==0||snowChoice()==1);}
     private boolean snowOnIcons(){return christmasMode()&&(snowChoice()==0||snowChoice()==2);}
@@ -417,6 +461,7 @@ public final class MainActivity extends Activity {
         wallpaper = new Wallpaper(); wallpaper.setLayoutDirection(View.LAYOUT_DIRECTION_LTR); root.addView(wallpaper, new FrameLayout.LayoutParams(-1, -1));
         sceneryShade=new View(this);sceneryShade.setBackgroundColor(0x80000000);sceneryShade.setAlpha(0);
         root.addView(sceneryShade,new FrameLayout.LayoutParams(-1,-1));
+        for(int i=0;i<2;i++){backdrops[i]=new ImageView(this);backdrops[i].setScaleType(ImageView.ScaleType.CENTER_CROP);backdrops[i].setAlpha(0f);root.addView(backdrops[i],new FrameLayout.LayoutParams(-1,-1));}
         content = new FrameLayout(this); content.setClipChildren(false); root.addView(content, new FrameLayout.LayoutParams(-1, -1));
         // No wordmark: the page opens with the greeting, as on tvOS.
         brand = text("luma", 23, Color.WHITE, "sans-serif-medium"); brand.setVisibility(View.GONE);
@@ -578,6 +623,8 @@ public final class MainActivity extends Activity {
         light=pale(variant(homeStyle()));paintChrome();
         boolean minimal=minimalHome();
         tabs.get(0).setVisibility(minimal?View.GONE:View.VISIBLE);
+        tabs.get(1).setVisibility(drawer()?View.GONE:View.VISIBLE);
+        backdrop(null);if(drawerMove!=null)drawerMove.cancel();
         clock.setVisibility(!minimal&&prefs.getBoolean("clock", true) ? View.VISIBLE : View.GONE);
         moveTabIndicator(transition);
         wallpaper.update();wallpaper.rest();wallpaper.syncAmbient();syncSnowfall();
@@ -588,17 +635,21 @@ public final class MainActivity extends Activity {
         if (page.equals("settings")) { settings(focus); animatePage(previous,transition); return; }
         boolean home=page.equals("home"), compact=compactHome();
         hero=new FrameLayout(this){@Override public boolean hasOverlappingRendering(){return false;}};
-        heroTitle=text(home ? welcome() : "All your apps", 42, ink(0xFF), "sans-serif-medium");
+        ArrayList<ArrayList<String>> layout=home&&homeLayout()==FULL_HOME?WidgetBoard.pages(prefs,house,InputsWidget.available(this,prefs)):new ArrayList<>();
+        // Fork: with widgets the greeting is smaller and everything below moves up, so the next row of apps shows.
+        // The phone remote's code on Home needs the original height.
+        boolean code=Remote.get(this).enabled()&&prefs.getBoolean(Remote.ON_HOME,true),drawer=home&&drawer();
+        float lift=drawer&&!layout.isEmpty()&&!code?38:0;
+        heroTitle=text(home ? welcome() : "All your apps", lift>0?31:42, ink(0xFF), "sans-serif-medium");
         heroTitle.setLetterSpacing(-.035f); heroTitle.setSingleLine(true); heroTitle.setEllipsize(android.text.TextUtils.TruncateAt.END); shadow(heroTitle,10);
         hero.addView(heroTitle,pos(home?392:860,54,0,0));
         heroDescription=text(home ? greetingLine() : "Everything installed on this TV.", 16, ink(0xB3), "sans-serif");
-        heroDescription.setSingleLine(true); heroDescription.setEllipsize(android.text.TextUtils.TruncateAt.END); shadow(heroDescription,8); hero.addView(heroDescription,pos(home?392:860,22,1,60));
+        heroDescription.setSingleLine(true); heroDescription.setEllipsize(android.text.TextUtils.TruncateAt.END); shadow(heroDescription,8); hero.addView(heroDescription,pos(home?392:860,22,1,lift>0?42:60));
         // Without widgets, the greeting moves down to sit just above the favourites and the wallpaper stays open above it.
         int homeLayout=homeLayout();
-        ArrayList<ArrayList<String>> layout=home&&homeLayout==FULL_HOME?WidgetBoard.pages(prefs,house,InputsWidget.available(this,prefs)):new ArrayList<>();
         boolean housePage=false;for(ArrayList<String> p:layout)housePage|=p.contains("house");
         boolean scenesOnly=home&&house&&!Promo.on&&(compact||homeLayout==SIX_APPS); // the promo demo never shows the owner's scenes
-        content.addView(hero,pos(864,88,48,home?(!layout.isEmpty()||scenesOnly?96:272):100));
+        content.addView(hero,pos(864,lift>0?66:88,48,home?(lift>0?80:!layout.isEmpty()||scenesOnly?96:272):100));
         if(minimal)hero.setVisibility(View.GONE);
         heroKey=home?"@greeting":"";
         remoteBadge=null;remoteBadgeUrl=null;if(home)syncRemoteBadge();
@@ -622,39 +673,56 @@ public final class MainActivity extends Activity {
                     if(board==null)return;View from=getCurrentFocus(),to=board.flip(direction,from);if(to!=null&&to!=from)to.requestFocus();
                 }
             });
-            content.addView(houseWidgets,pos(HouseWidgets.W,compact?510:HouseWidgets.PAGE_H,0,0));
+            content.addView(houseWidgets,pos(HouseWidgets.W,compact?510:HouseWidgets.PAGE_H,0,-lift));
             // Home can be rebuilt while another app is in front (House Control installed meanwhile): it starts quiet.
             houseWidgets.setActive(started);
         }
         if(home&&!layout.isEmpty()){
             board=new WidgetBoard(this,boardHost,layout,homePage);homePage=board.index;
-            content.addView(board,pos(WidgetBoard.W,WidgetBoard.H,0,0));
+            content.addView(board,pos(WidgetBoard.W,WidgetBoard.H,0,-lift));
             if(houseWidgets!=null&&!board.onHouse()){houseWidgets.setVisibility(View.INVISIBLE);houseWidgets.setActive(false);}
             board.setActive(started);
         }
-        scroll=new ScrollView(this); scroll.setFillViewport(false); scroll.setClipChildren(false); scroll.setClipToPadding(false);
+        scroll=!drawer?new ScrollView(this):new ScrollView(this){
+            /** scrollDrawer moves it: the platform's own jump to the focused app would come first. */
+            @Override protected int computeScrollDeltaToGetChildRectOnScreen(Rect rect){return 0;}
+        };
+        scroll.setFillViewport(false); scroll.setClipChildren(false); scroll.setClipToPadding(false);
         scroll.setVerticalScrollBarEnabled(false); scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
         rows=new LinearLayout(this); rows.setOrientation(LinearLayout.VERTICAL); rows.setClipChildren(false); rows.setClipToPadding(false);
         rows.setPadding(px(48),px(home?16:10),compact?0:px(48),px(30));
         scroll.addView(rows,new ScrollView.LayoutParams(-1,-2));
-        content.addView(scroll,pos(compact?516:960, home ? 150 : 330,0,home ? 388 : 200));
+        if(drawer){
+            drawerOpen=388-lift-DRAWER_Y;
+            rows.setPadding(px(48),px(drawerOpen+16),px(48),px(30));rows.setMinimumHeight(px(drawerOpen)+px(540-DRAWER_Y));
+            scroll.setOnScrollChangeListener((v,x,y,oldX,oldY)->drawerMoved(y));
+            // Below the widgets, so a tap from the phone remote still reaches them.
+            content.addView(scroll,0,pos(960,540-DRAWER_Y,0,DRAWER_Y));
+        } else content.addView(scroll,pos(compact?516:960, home ? 150 : 330,0,home ? 388 : 200));
         renderAppShelf(focus);
         animatePage(previous,transition);
     }
 
     private void renderAppShelf(boolean focus){
-        boolean home=page.equals("home"),compact=compactHome();
+        boolean home=page.equals("home"),compact=compactHome(),drawer=home&&drawer();
         ArrayList<App> list=visibleApps(!home);
+        int favourites=list.isEmpty()?AppGrid.COLUMNS:list.size();
+        // The drawer has every app: those hidden from Home come last, never in the favourites' row.
+        if(drawer&&loaded)for(App app:visibleApps(true))if(!list.contains(app))list.add(app);
         if(compact){
             // The first three favourites, in the order set with Hold OK.
             while(list.size()>3)list.remove(list.size()-1);
         }
-        int count=home?Math.min(6,list.size()):list.size();
-        if(count>0&&tiles.size()==count){
-            boolean same=true;
-            for(int i=0;i<count;i++)if(tiles.get(i).app!=list.get(i)){same=false;break;}
-            if(same)return;
+        int count=home&&!drawer?Math.min(6,list.size()):list.size();
+        AppGrid next=new AppGrid(favourites,count);
+        int kept=tiles.size();boolean same=kept>0&&kept<=count&&grid.first==next.first;
+        for(int i=0;same&&i<kept;i++)same=tiles.get(i).app==list.get(i);
+        if(same&&kept==count)return;
+        if(same&&next.col(kept)==0){
+            // A cold start shows the favourites from the cache; the rest joins below without touching them.
+            grid=next;addAppRows(list,next.row(kept));return;
         }
+        grid=next;
         for(Tile tile:tiles)tile.movement.stop();
         rows.removeAllViews();tiles.clear();
         if (!loaded && list.isEmpty()) {
@@ -662,17 +730,7 @@ public final class MainActivity extends Activity {
         } else if (list.isEmpty()) {
             rows.addView(text("Your home is empty. Find your apps in the Apps tab.",15,ink(0xBB),"sans-serif"));
         } else {
-            for (int start=0;start<count;start+=6) {
-                LinearLayout row=new LinearLayout(this); row.setOrientation(LinearLayout.HORIZONTAL);
-                row.setClipChildren(false); row.setClipToPadding(false); row.setGravity(Gravity.TOP);
-                for (int i=start;i<Math.min(start+6,count);i++) {
-                    App app=list.get(i); Tile tile=new Tile(app,i);
-                    LinearLayout.LayoutParams tp=new LinearLayout.LayoutParams(px(132),px(108));
-                    if (i>start) tp.setMarginStart(px(14.4f));
-                    row.addView(tile,tp); tiles.add(tile);
-                }
-                rows.addView(row,new LinearLayout.LayoutParams(-1,px(112)));
-            }
+            addAppRows(list,0);
         }
         if(focus){
             // The window's first focus goes to the favourite at once (not to the 3D home, the first focusable in the
@@ -680,6 +738,22 @@ public final class MainActivity extends Activity {
             holdGreeting=page.equals("home");
             Tile target=focusTarget();if(target!=null)target.setFocusedByDefault(true);
             root.post(()->{holdGreeting=page.equals("home");if(holdGreeting)showGreeting();focusFirst();});
+        }
+    }
+
+    private void addAppRows(List<App> list,int from){
+        for (int r=from;r<grid.rows();r++) {
+            LinearLayout row=new LinearLayout(this); row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setClipChildren(false); row.setClipToPadding(false); row.setGravity(Gravity.TOP);
+            int start=grid.start(r),end=r+1<grid.rows()?grid.start(r+1):grid.count;
+            for (int i=start;i<end;i++) {
+                Tile tile=new Tile(list.get(i),i);
+                LinearLayout.LayoutParams tp=new LinearLayout.LayoutParams(px(132),px(108));
+                if (i>start) tp.setMarginStart(px(14.4f));
+                row.addView(tile,tp); tiles.add(tile);
+            }
+            rows.addView(row,new LinearLayout.LayoutParams(-1,px(SHELF_ROW)));
+            if(page.equals("home")&&r>0)row.setAlpha(.5f); // see drawerMoved
         }
     }
 
@@ -696,7 +770,7 @@ public final class MainActivity extends Activity {
             Object tag=content.getTag();if(tag instanceof ArrayList)for(Object row:(ArrayList<?>)tag)if(row instanceof View)entering.add((View)row);
         } else {
             for(int i=0;i<rows.getChildCount();i++)if(rows.getChildAt(i) instanceof TextView)entering.add(rows.getChildAt(i));
-            entering.addAll(tiles);
+            entering.addAll(tiles.subList(0,Math.min(12,tiles.size()))); // the rest is off screen
         }
         for(int i=0;i<entering.size();i++) {
             View view=entering.get(i);float offset=px(16)*direction*(L.rtl()?-1:1);
@@ -845,7 +919,7 @@ public final class MainActivity extends Activity {
     private void focusNearestTile(float x){Tile best=nearestTile(x);if(best!=null)best.requestFocus();}
     private Tile nearestTile(float x){
         Tile best=null;float d=Float.MAX_VALUE;int[] l=new int[2];
-        for(Tile t:tiles){if(t.index>=6)break;t.getLocationOnScreen(l);float e=Math.abs(l[0]+t.getWidth()/2f-x);if(e<d){d=e;best=t;}}
+        for(Tile t:tiles){if(grid.row(t.index)>0)break;t.getLocationOnScreen(l);float e=Math.abs(l[0]+t.getWidth()/2f-x);if(e<d){d=e;best=t;}}
         if(best!=null){lastDirectionY=1;lastDirectionX=0;}
         return best;
     }
@@ -873,6 +947,7 @@ public final class MainActivity extends Activity {
         public void start(Intent intent){try{startActivity(intent);overridePendingTransition(0,0);}catch(RuntimeException e){Lang.toast(MainActivity.this,"This can't be opened on this TV.");}}
         public SharedPreferences prefs(){return prefs;}
         public Activity activity(){return MainActivity.this;}
+        public void backdrop(Bitmap art){MainActivity.this.backdrop(art);}
     };
     /** The Smart Home page slides in or out with the widget pages; it polls House Control only while shown. */
     private void showHouse(boolean show,int direction){
@@ -2007,8 +2082,8 @@ public final class MainActivity extends Activity {
         if (overlay!=null) { closeOverlay(true); return; }
         if (!page.equals("home")) showPage("home",true);
         else if(minimalHome()){if(focusedTab()>=0&&!tiles.isEmpty())focusFirst();else focusMinimalNavigation();}
+        else if (scroll!=null && scroll.getScrollY()>0) {if(!drawer())scroll.smoothScrollTo(0,0);if(!tiles.isEmpty())tiles.get(0).requestFocus();}
         else if (board!=null && board.index>0) {board.showPage(0);tabs.get(0).requestFocus();}
-        else if (scroll!=null && scroll.getScrollY()>0) {scroll.smoothScrollTo(0,0);if(!tiles.isEmpty())tiles.get(0).requestFocus();}
         else tabs.get(0).requestFocus();
     }
 
@@ -2043,8 +2118,10 @@ public final class MainActivity extends Activity {
                 label.animate().cancel();if(motion())label.animate().alpha(f?1:0).translationY(f?0:-px(3)).setDuration(f?260:140).setInterpolator(ease).start();else label.setAlpha(f?1:0);
                 setTranslationZ(px(f?20:0));
                 if(f) {
-                    selectApp(app);wallpaper.follow(index);
-                    if(index<6) scroll.post(()->scroll.smoothScrollTo(0,0));
+                    int row=grid.row(index);
+                    selectApp(app);wallpaper.follow(row*6+grid.col(index));
+                    if(page.equals("home")&&drawer())scrollDrawer(row);
+                    else if(row==0) scroll.post(()->scroll.smoothScrollTo(0,0));
                     else requestRectangleOnScreen(new Rect(-px(12),-px(14),getWidth()+px(12),getHeight()+px(5)),false);
                 }
             });
@@ -2058,7 +2135,7 @@ public final class MainActivity extends Activity {
                 if(compactHome()&&key==(L.rtl()?KeyEvent.KEYCODE_DPAD_LEFT:KeyEvent.KEYCODE_DPAD_RIGHT)&&index==tiles.size()-1&&houseWidgets!=null){
                     houseWidgets.focusFirstScene();return true;
                 }
-                if(key==KeyEvent.KEYCODE_DPAD_UP && index<6){
+                if(key==KeyEvent.KEYCODE_DPAD_UP && grid.row(index)==0){
                     if(minimalHome()){focusMinimalNavigation();return true;}
                     int[] l=new int[2];getLocationOnScreen(l);float x=l[0]+getWidth()/2f;
                     View above=!page.equals("home")||board==null?null:board.onHouse()?null:board.nearest(x);
@@ -2067,11 +2144,11 @@ public final class MainActivity extends Activity {
                     return true;}
                 int next=-1;
                 int back=L.rtl()?KeyEvent.KEYCODE_DPAD_RIGHT:KeyEvent.KEYCODE_DPAD_LEFT,ahead=L.rtl()?KeyEvent.KEYCODE_DPAD_LEFT:KeyEvent.KEYCODE_DPAD_RIGHT;
-                if(key==back && index%6>0) next=index-1;
-                if(key==ahead && index%6<5 && index+1<tiles.size()) next=index+1;
-                if(key==KeyEvent.KEYCODE_DPAD_DOWN && index+6<tiles.size()) next=index+6;
-                if(key==KeyEvent.KEYCODE_DPAD_UP && index>=6) next=index-6;
-                if(next>=0){if(e.getRepeatCount()==0 || e.getRepeatCount()%2==0){homeGreeting=false;lastDirectionX=Integer.compare(next%6,index%6)*(L.rtl()?-1:1);lastDirectionY=Integer.compare(next/6,index/6);navigationSound(next);tiles.get(next).requestFocus();}return true;}
+                if(key==back) next=grid.move(index,0,-1);
+                if(key==ahead) next=grid.move(index,0,1);
+                if(key==KeyEvent.KEYCODE_DPAD_DOWN) next=grid.move(index,1,0);
+                if(key==KeyEvent.KEYCODE_DPAD_UP) next=grid.move(index,-1,0);
+                if(next>=0){if(e.getRepeatCount()==0 || e.getRepeatCount()%2==0){homeGreeting=false;lastDirectionX=Integer.compare(grid.col(next),grid.col(index))*(L.rtl()?-1:1);lastDirectionY=Integer.compare(grid.row(next),grid.row(index));navigationSound(next);tiles.get(next).requestFocus();}return true;}
                 return key==KeyEvent.KEYCODE_DPAD_LEFT || key==KeyEvent.KEYCODE_DPAD_RIGHT || key==KeyEvent.KEYCODE_DPAD_DOWN;
             });
         }
