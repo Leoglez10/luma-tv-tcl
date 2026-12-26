@@ -28,9 +28,9 @@ final class Glyph extends View {
         return "rain";
     }
     static String weatherName(int code){
-        if(code==0)return "Despejado";if(code==1)return "Mayormente despejado";if(code==2)return "Parcialmente nublado";if(code==3)return "Nublado";
-        if(code==45||code==48)return "Niebla";if(code>=51&&code<=57)return "Llovizna";if(code>=61&&code<=65)return "Lluvia";if(code==66||code==67)return "Lluvia helada";
-        if(code>=71&&code<=77)return "Nieve";if(code>=80&&code<=82)return "Chubascos";if(code==85||code==86)return "Chubascos de nieve";if(code>=95)return "Tormenta eléctrica";
+        if(code==0)return "Clear@@weather";if(code==1)return "Mostly clear";if(code==2)return "Partly cloudy";if(code==3)return "Cloudy";
+        if(code==45||code==48)return "Fog";if(code>=51&&code<=57)return "Drizzle";if(code>=61&&code<=65)return "Rain";if(code==66||code==67)return "Freezing rain";
+        if(code>=71&&code<=77)return "Snow";if(code>=80&&code<=82)return "Showers";if(code==85||code==86)return "Snow showers";if(code>=95)return "Thunderstorm";
         return "—";
     }
 
@@ -95,6 +95,9 @@ final class Glyph extends View {
                 r.set(cx-6.5f*u,cy-10*u,cx+6.5f*u,cy+3*u);c.drawArc(r,135,270,false,paint);
                 c.drawLine(cx-4.6f*u,cy+1.1f*u,cx-3*u,cy+5*u,paint);c.drawLine(cx+4.6f*u,cy+1.1f*u,cx+3*u,cy+5*u,paint);
                 c.drawLine(cx-3*u,cy+5*u,cx+3*u,cy+5*u,paint);c.drawLine(cx-2.2f*u,cy+8*u,cx+2.2f*u,cy+8*u,paint);break;
+            case "expand":
+                c.drawLine(cx+2*u,cy-8*u,cx+8*u,cy-8*u,paint);c.drawLine(cx+8*u,cy-8*u,cx+8*u,cy-2*u,paint);c.drawLine(cx+8*u,cy-8*u,cx+2.5f*u,cy-2.5f*u,paint);
+                c.drawLine(cx-2*u,cy+8*u,cx-8*u,cy+8*u,paint);c.drawLine(cx-8*u,cy+8*u,cx-8*u,cy+2*u,paint);c.drawLine(cx-8*u,cy+8*u,cx-2.5f*u,cy+2.5f*u,paint);break;
             case "gear":
                 c.drawCircle(cx,cy,3*u,paint);c.drawCircle(cx,cy,7*u,paint);
                 paint.setStrokeWidth(2.6f*u);paint.setStrokeCap(Paint.Cap.BUTT);
@@ -112,9 +115,6 @@ final class Glyph extends View {
                 paint.setStyle(Paint.Style.FILL);path.moveTo(cx+8*u,cy-8*u);path.lineTo(cx+2*u,cy+9*u);path.lineTo(cx-0.6f*u,cy+0.6f*u);path.lineTo(cx-9*u,cy-2*u);path.close();c.drawPath(path,paint);break;
             case "play":paint.setStyle(Paint.Style.FILL);triangle(c,cx+1*u,cy,17*u,true);break;
             case "pause":paint.setStyle(Paint.Style.FILL);r.set(cx-6.5f*u,cy-8*u,cx-2.2f*u,cy+8*u);c.drawRoundRect(r,1.2f*u,1.2f*u,paint);r.set(cx+2.2f*u,cy-8*u,cx+6.5f*u,cy+8*u);c.drawRoundRect(r,1.2f*u,1.2f*u,paint);break;
-            case "expand":
-                c.drawLine(cx+2*u,cy-8*u,cx+8*u,cy-8*u,paint);c.drawLine(cx+8*u,cy-8*u,cx+8*u,cy-2*u,paint);c.drawLine(cx+8*u,cy-8*u,cx+2.5f*u,cy-2.5f*u,paint);
-                c.drawLine(cx-2*u,cy+8*u,cx-8*u,cy+8*u,paint);c.drawLine(cx-8*u,cy+8*u,cx-8*u,cy+2*u,paint);c.drawLine(cx-8*u,cy+8*u,cx-2.5f*u,cy+2.5f*u,paint);break;
             case "next":case "previous":{
                 paint.setStyle(Paint.Style.FILL);boolean next=kind.equals("next");float d=next?1:-1;
                 triangle(c,cx-d*3.6f*u,cy,12*u,next);triangle(c,cx+d*3.4f*u,cy,12*u,next);

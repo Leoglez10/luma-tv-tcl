@@ -4,7 +4,7 @@ cd "$(dirname "$0")"
 SDK="${ANDROID_SDK_ROOT:-/opt/homebrew/share/android-commandlinetools}"
 JDK="${LUMA_JDK:-/opt/homebrew/opt/openjdk@17}"
 BT="$SDK/build-tools/36.0.0"
-ANDROID_JAR="$SDK/platforms/android-34/android.jar"
+ANDROID_JAR="${ANDROID_JAR:-$SDK/platforms/android-34/android.jar}"
 export JAVA_HOME="$JDK"
 export PATH="$JDK/bin:$PATH"
 mkdir -p build/classes build/dex dist
@@ -20,9 +20,14 @@ for raw, escaped in (("\\", "\\\\"), ("'", "\\'"), ('"', '\\"'), ("@", "\\@"), (
     text = text.replace(raw, escaped)
 print('<resources><string name="greeting">' + text + '</string></resources>')
 PY
+# Translations: tools/i18n/<code>.json → build/overlay/raw/i18n_<code>.txt and values-<code>/strings.xml.
+python3 tools/i18n.py build >/dev/null
 "$BT/aapt2" compile --dir res -o build/resources.zip
 "$BT/aapt2" compile --dir build/overlay -o build/overlay.zip
-"$BT/aapt2" link -o build/resources.apk -I "$ANDROID_JAR" --manifest AndroidManifest.xml --java build/generated --auto-add-overlay build/resources.zip -R build/overlay.zip
+# LUMA_VERSION=2.9:36 builds another version name and code (test builds of the updater) without editing the manifest.
+VERSION_ARGS=()
+if [ -n "${LUMA_VERSION:-}" ]; then VERSION_ARGS=(--version-name "${LUMA_VERSION%%:*}" --version-code "${LUMA_VERSION##*:}" --replace-version); fi
+"$BT/aapt2" link -o build/resources.apk -I "$ANDROID_JAR" ${VERSION_ARGS[@]+"${VERSION_ARGS[@]}"} --manifest AndroidManifest.xml --java build/generated --auto-add-overlay build/resources.zip -R build/overlay.zip
 find src build/generated -name '*.java' > build/sources.txt
 javac -encoding UTF-8 --release 8 -classpath "$ANDROID_JAR" -d build/classes @build/sources.txt
 find build/classes -name '*.class' > build/classes.txt

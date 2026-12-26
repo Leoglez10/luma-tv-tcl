@@ -56,7 +56,9 @@ El inicio tiene tres páginas de widgets sobre tu fila de apps:
 - **Silenciosa:** sin sonidos al moverte; solo uno suave al abrir una app (se apaga en Ajustes).
 
 De Luma original se conservan los fondos animados, el modo claro de día y oscuro de noche, mantener OK sobre una app
-para moverla u ocultarla, y la pestaña Apps con todo lo instalado.
+para moverla u ocultarla, y todas las apps, por categorías, al seguir bajando desde Inicio (mantén OK y elige Mover para acomodarlas; los diseños
+de Inicio más pequeños conservan la pestaña Apps).
+En los widgets, las flechas pasan de uno a otro y OK entra a sus botones; Atrás sale.
 
 ## 📦 Instalación
 

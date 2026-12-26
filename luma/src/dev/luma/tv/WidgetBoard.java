@@ -22,7 +22,7 @@ final class WidgetBoard extends FrameLayout {
 
     interface Host {
         float unit();boolean light();boolean motion();
-        void open();
+        void step(int index);void open();
         void hero(String key,String title,String detail);
         View up();View down(float screenX);
         /** The page changed to (house=true) or away from the Smart Home page; direction is +1 (right) or -1. */
@@ -34,17 +34,19 @@ final class WidgetBoard extends FrameLayout {
         SharedPreferences prefs();Activity activity();
         /** A dimmed full-screen layer for a panel; Back closes it, and focus returns where it was. */
         FrameLayout overlay();void closeOverlay();
+        /** The picture behind Home while its show has the focus; null brings the wallpaper back. */
+        void backdrop(android.graphics.Bitmap art);
     }
-    static String title(String id){switch(id){case "house":return "Casa inteligente";case "inputs":return "Entradas";case "upnext":return "A continuación";case "weather":return "Clima";case "lights":return "Luces";case "music":return "Reproduciendo";default:return "Control";}}
+    static String title(String id){switch(id){case "house":return "Smart Home";case "inputs":return "Inputs";case "upnext":return "Up Next";case "weather":return "Weather";case "lights":return "Luces";case "music":return "Now Playing";default:return "Control";}}
     static String glyph(String id){switch(id){case "house":return "home";case "inputs":return "hdmi";case "upnext":return "tv";case "weather":return "partly";case "lights":return "bulb";case "music":return "note";default:return "gear";}}
     static String about(String id){switch(id){
-        case "house":return "Escenas y tu casa en 3D en vivo, desde House Control TV.";
-        case "upnext":return "Retoma series y videos donde los dejaste, y tus apps recientes.";
-        case "weather":return "Ahora, las próximas horas y los próximos días donde estás.";
+        case "house":return "Scenes and your live 3D home, from House Control TV.";
+        case "upnext":return "Pick up shows and videos where you left off, and your recent apps.";
+        case "weather":return "Now, the next hours and the coming days where you are.";
         case "lights":return "Tus focos WiZ: enciende, apaga, cambia el brillo y el ambiente.";
-        case "music":return "Lo que suena en esta TV, con reproducir, pausar y saltar.";
-        case "inputs":return "Tus dispositivos HDMI y la TV en vivo: cambia a una consola o un decodificador con un solo botón.";
-        default:return "Wi-Fi, imagen y sonido, accesorios y configuración en un solo lugar.";}}
+        case "music":return "What's playing on this TV, with play, pause and skip.";
+        case "inputs":return "Your HDMI devices and live TV: switch to a console or a set-top box in one press.";
+        default:return "Wi-Fi, picture and sound, accessories and settings in one place.";}}
     static float width(String id){switch(id){case "upnext":return 560;case "weather":return 288;case "inputs":return InputsWidget.widthFor(InputsWidget.count);default:return 424;}}
 
     /** All widgets in the saved order, and which of them are on. A widget added in a later version goes in after
@@ -80,7 +82,7 @@ final class WidgetBoard extends FrameLayout {
     final ArrayList<ArrayList<String>> layout;
     final ArrayList<FrameLayout> pageViews=new ArrayList<>();
     final ArrayList<ArrayList<Widget>> widgets=new ArrayList<>();
-    final LinearLayout dots;
+    final PageDots dots;
     final PathInterpolator ease=new PathInterpolator(.22f,1f,.36f,1f);
     int index;boolean active;
 
@@ -89,20 +91,40 @@ final class WidgetBoard extends FrameLayout {
         index=Math.max(0,Math.min(layout.size()-1,start));
         for(int p=0;p<layout.size();p++){
             FrameLayout page=new FrameLayout(context);page.setClipChildren(false);page.setClipToPadding(false);
-            ArrayList<Widget> list=new ArrayList<>();float x=X;
-            for(String id:layout.get(p)){
-                if(id.equals("house"))continue;
-                Widget w=create(id);if(w==null)continue;
-                page.addView(w,lp(width(id),ROW_H,x,ROW_Y));list.add(w);x+=width(id)+GAP;
-            }
             page.setVisibility(p==index?VISIBLE:INVISIBLE);
-            addView(page,new LayoutParams(-1,-1));pageViews.add(page);widgets.add(list);
+            addView(page,new LayoutParams(-1,-1));pageViews.add(page);widgets.add(new ArrayList<>());
         }
-        dots=new LinearLayout(context);dots.setGravity(Gravity.CENTER);
+        // Only the page in view is built now; the others follow once Home has drawn (or when turned to), which
+        // keeps a cold start's first frame about 80 ms sooner on the stick.
+        fill(index);
+        dots=new PageDots(context,layout.size());
         LayoutParams dp=new LayoutParams(px(200),px(8));dp.gravity=Gravity.TOP|Gravity.CENTER_HORIZONTAL;dp.topMargin=px(DOTS_Y);addView(dots,dp);
-        for(int p=0;p<layout.size();p++){View dot=new View(context);LinearLayout.LayoutParams l=new LinearLayout.LayoutParams(px(6),px(6));l.leftMargin=l.rightMargin=px(3);dots.addView(dot,l);}
-        dots.setVisibility(layout.size()>1?VISIBLE:GONE);paintDots(false);
+        dots.setVisibility(layout.size()>1?VISIBLE:GONE);dots.select(index,false);
     }
+    private final boolean[] filled=new boolean[16];
+    private void fill(int p){
+        if(p<0||p>=layout.size()||p>=filled.length||filled[p])return;filled[p]=true;
+        FrameLayout page=pageViews.get(p);ArrayList<Widget> list=widgets.get(p);float x=X;
+        for(String id:layout.get(p)){
+            if(id.equals("house"))continue;
+            Widget w=create(id);if(w==null)continue;w.whole(id);
+            page.addView(w,lp(width(id),ROW_H,x,ROW_Y));list.add(w);x+=width(id)+GAP;
+        }
+    }
+    /** One page per message, so building them never holds up a key press for long. */
+    private final Runnable fillRest=new Runnable(){public void run(){
+        for(int p=0;p<layout.size();p++)if(p<filled.length&&!filled[p]){fill(p);postDelayed(this,120);return;}
+    }};
+    @Override protected void onAttachedToWindow(){super.onAttachedToWindow();postDelayed(fillRest,700);getViewTreeObserver().addOnGlobalFocusChangeListener(focusMoved);}
+    private Widget entered(){for(Widget w:widgets.get(index))if(w.entered())return w;return null;}
+    /** A widget is left when the focus ends up elsewhere on Home (the Home button, say). Checked once things settle: a
+     *  widget that rebuilds its cards drops the focus for a moment, and a panel gives it back when it closes. */
+    private final ViewTreeObserver.OnGlobalFocusChangeListener focusMoved=(from,to)->post(()->{
+        Widget w=entered();if(w==null||w.hasFocus()&&!w.isFocused())return;
+        View now=getRootView().findFocus();if(now!=null&&getParent()!=null&&isDescendant((ViewGroup)getParent(),now))w.leave();
+    });
+    /** Back from a widget's controls: the whole card takes the focus again. */
+    boolean back(){Widget w=entered();if(w==null||!w.hasFocus())return false;w.leave();return w.requestFocus();}
     private Widget create(String id){
         Context c=getContext();
         switch(id){
@@ -116,36 +138,54 @@ final class WidgetBoard extends FrameLayout {
         }
     }
     int px(float v){return Math.round(v*host.unit());}
-    LayoutParams lp(float w,float h,float x,float y){LayoutParams p=new LayoutParams(px(w),px(h));p.leftMargin=px(x);p.topMargin=px(y);return p;}
+    LayoutParams lp(float w,float h,float x,float y){LayoutParams p=new LayoutParams(px(w),px(h));p.setMarginStart(px(x));p.topMargin=px(y);return p;}
     boolean onHouse(){return !layout.isEmpty()&&layout.get(index).contains("house");}
     boolean hasHouse(){for(ArrayList<String> p:layout)if(p.contains("house"))return true;return false;}
     int pageCount(){return layout.size();}
 
     void setActive(boolean value){active=value;for(int p=0;p<widgets.size();p++)for(Widget w:widgets.get(p))w.setActive(value&&p==index);}
     void refresh(){for(Widget w:widgets.get(index))w.refresh();}
-    @Override protected void onDetachedFromWindow(){for(ArrayList<Widget> list:widgets)for(Widget w:list)w.setActive(false);super.onDetachedFromWindow();}
+    @Override protected void onDetachedFromWindow(){getViewTreeObserver().removeOnGlobalFocusChangeListener(focusMoved);active=false;removeCallbacks(wake);removeCallbacks(fillRest);for(ArrayList<Widget> list:widgets)for(Widget w:list)w.setActive(false);super.onDetachedFromWindow();}
+    /** Wakes the widgets of the page that has just landed (see show). */
+    private final Runnable wake=()->{if(!isAttachedToWindow())return;for(Widget w:widgets.get(index)){w.setActive(active);if(active)w.refresh();}};
 
-    /** The current page's dot is a short pill; the others are small, quiet dots. */
-    private void paintDots(boolean animate){
-        int on=host.light()?0xD91D1D1F:0xE6FFFFFF,off=host.light()?0x401D1D1F:0x47FFFFFF;
-        for(int i=0;i<dots.getChildCount();i++){
-            View dot=dots.getChildAt(i);GradientDrawable d=new GradientDrawable();d.setCornerRadius(px(3));d.setColor(i==index?on:off);dot.setBackground(d);
-            LinearLayout.LayoutParams l=(LinearLayout.LayoutParams)dot.getLayoutParams();int target=px(i==index?16:6);
-            if(l.width==target)continue;
-            if(animate&&host.motion()){final int from=l.width;android.animation.ValueAnimator a=android.animation.ValueAnimator.ofFloat(0,1);a.setDuration(320);a.setInterpolator(ease);
-                a.addUpdateListener(v->{l.width=Math.round(from+(target-from)*(float)v.getAnimatedValue());dot.setLayoutParams(l);});a.start();}
-            else{l.width=target;dot.setLayoutParams(l);}
+    /** Page dots in one view: the current page is a short pill, the others small, quiet dots. Animating the pill's
+     *  width redraws this view only, without laying out Home on every frame. */
+    final class PageDots extends View {
+        final int count;final float[] width;final android.graphics.Paint paint=new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        final android.graphics.RectF r=new android.graphics.RectF();
+        int selected=-1;android.animation.ValueAnimator move;
+        PageDots(Context context,int count){super(context);this.count=count;width=new float[count];for(int i=0;i<count;i++)width[i]=6;}
+        void select(int page,boolean animate){
+            if(page==selected)return;selected=page;
+            final float[] from=width.clone();if(move!=null)move.cancel();
+            if(!animate||!host.motion()){for(int i=0;i<count;i++)width[i]=i==page?16:6;invalidate();return;}
+            move=android.animation.ValueAnimator.ofFloat(0,1);move.setDuration(320);move.setInterpolator(ease);
+            move.addUpdateListener(a->{float f=(float)a.getAnimatedValue();for(int i=0;i<count;i++)width[i]=from[i]+((i==page?16:6)-from[i])*f;invalidate();});
+            move.start();
+        }
+        @Override protected void onDraw(android.graphics.Canvas c){
+            int on=host.light()?0xD91D1D1F:0xE6FFFFFF,off=host.light()?0x401D1D1F:0x47FFFFFF;
+            float total=0;for(float w:width)total+=px(w)+px(6);
+            float x=(getWidth()-total)/2f+px(3),y=(getHeight()-px(6))/2f;
+            for(int j=0;j<count;j++){int i=L.rtl()?count-1-j:j;float w=px(width[i]);r.set(x,y,x+w,y+px(6));paint.setColor(i==selected?on:off);c.drawRoundRect(r,px(3),px(3),paint);x+=w+px(6);}
         }
     }
 
-    /** Focus stays inside the current page; past its edges it turns the page, goes up to the tabs or down to the apps. */
+    /** Whole widgets take the focus, or the controls of the one entered with OK. Focus stays inside the current page; past its edges it turns the page, goes up to the tabs or down to the apps. */
     @Override public View focusSearch(View focused,int direction){
         if(focused==null||index>=pageViews.size()||!isDescendant(pageViews.get(index),focused))return super.focusSearch(focused,direction);
+        Widget inside=entered();
+        if(inside!=null&&isDescendant(inside,focused)){
+            View near=FocusFinder.getInstance().findNextFocus(inside,focused,direction);
+            if(near!=null&&near!=inside)return near;
+            inside.leave();focused=inside; // past its edge the arrows move between whole widgets again
+        }
         View next=FocusFinder.getInstance().findNextFocus(pageViews.get(index),focused,direction);
         if(next!=null)return next;
         switch(direction){
-            case FOCUS_LEFT:return flip(-1,focused);
-            case FOCUS_RIGHT:return flip(1,focused);
+            case FOCUS_LEFT:return flip(L.rtl()?1:-1,focused);
+            case FOCUS_RIGHT:return flip(L.rtl()?-1:1,focused);
             case FOCUS_UP:return host.up();
             case FOCUS_DOWN:{View down=host.down(centerX(focused));return down!=null?down:focused;}
             default:return super.focusSearch(focused,direction);
@@ -156,18 +196,21 @@ final class WidgetBoard extends FrameLayout {
     static float centerY(View v){int[] l=new int[2];v.getLocationOnScreen(l);return l[1]+v.getHeight()/2f;}
 
     /** Turns to the next (+1) or previous (-1) page and returns the control to focus there: the one nearest the
-     *  edge it was entered from, at about the same height. At the first or last page the row nudges and stays. */
+     *  edge it was entered from, at about the same height. Past the last page comes the first, and the other way
+     *  round (fork); a single page nudges and stays. */
     View flip(int direction,View from){
-        int next=index+direction;
-        if(next<0||next>=layout.size()){nudge(direction);return from;}
+        if(layout.size()<2){nudge(direction);return from;}
+        int next=Math.floorMod(index+direction,layout.size());
         float y=from==null?0:centerY(from);
         show(next,direction);
         if(onHouse())return host.houseEntry(direction);
-        View target=edge(direction>0,y);return target!=null?target:from;
+        // A page with nothing to focus (an empty Up Next, say): land on the apps below rather than stay on a hidden page.
+        View target=edge(direction>0!=L.rtl(),y);if(target==null&&from!=null)target=host.down(centerX(from));return target!=null?target:from;
     }
     /** Switches pages with a short slide; the outgoing page stops taking focus at once. */
     void show(int next,int direction){
         if(next==index)return;
+        fill(next);
         FrameLayout out=pageViews.get(index),in=pageViews.get(next);
         for(Widget w:widgets.get(index))w.setActive(false);
         index=next;
@@ -175,12 +218,13 @@ final class WidgetBoard extends FrameLayout {
         in.setVisibility(VISIBLE);
         // Each page slides as one cached layer: fading a group of glass cards without one re-blends them every frame.
         if(host.motion()){
-            out.animate().translationX(-direction*px(56)).alpha(0).setDuration(240).setInterpolator(ease).withLayer().withEndAction(()->{if(pageViews.indexOf(out)!=index){out.setVisibility(INVISIBLE);out.setTranslationX(0);out.setAlpha(1);}}).start();
-            in.setTranslationX(direction*px(72));in.setAlpha(0);in.animate().translationX(0).alpha(1).setDuration(460).setStartDelay(40).setInterpolator(ease).withLayer().start();
+            int side=L.rtl()?-direction:direction;
+            out.animate().translationX(-side*px(56)).alpha(0).setDuration(240).setInterpolator(ease).withLayer().withEndAction(()->{if(pageViews.indexOf(out)!=index){out.setVisibility(INVISIBLE);out.setTranslationX(0);out.setAlpha(1);}}).start();
+            in.setTranslationX(side*px(72));in.setAlpha(0);in.animate().translationX(0).alpha(1).setDuration(460).setStartDelay(40).setInterpolator(ease).withLayer().start();
         } else {out.setVisibility(INVISIBLE);in.setTranslationX(0);in.setAlpha(1);}
         // Widgets start their work once the page has landed, so binder calls and decoding stay out of the slide.
-        final int shown=index;postDelayed(()->{if(index==shown)for(Widget w:widgets.get(shown))w.setActive(active);},host.motion()?480:0);
-        paintDots(true);
+        removeCallbacks(wake);postDelayed(wake,host.motion()?480:0);
+        dots.select(index,true);
         host.pageChanged(onHouse(),direction);
     }
     /** Jumps to a page (Back from a later page returns to the first one). */
@@ -188,7 +232,7 @@ final class WidgetBoard extends FrameLayout {
     private void nudge(int direction){
         if(onHouse()){host.nudgeHouse(direction);return;}
         if(!host.motion())return;View page=pageViews.get(index);page.animate().cancel();
-        page.animate().translationX(direction*px(10)).setDuration(110).setInterpolator(ease).withEndAction(()->page.animate().translationX(0).setDuration(380).setInterpolator(new android.view.animation.OvershootInterpolator(1.4f)).start()).start();
+        page.animate().translationX((L.rtl()?-direction:direction)*px(10)).setDuration(110).setInterpolator(ease).withEndAction(()->page.animate().translationX(0).setDuration(380).setInterpolator(new android.view.animation.OvershootInterpolator(1.4f)).start()).start();
     }
     private ArrayList<View> focusables(){ArrayList<View> list=new ArrayList<>();if(index<pageViews.size())pageViews.get(index).addFocusables(list,FOCUS_FORWARD);return list;}
     /** The leftmost (or rightmost) control of the page, preferring the row nearest y. */

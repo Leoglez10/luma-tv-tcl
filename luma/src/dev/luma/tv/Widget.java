@@ -24,6 +24,41 @@ abstract class Widget extends FrameLayout {
     /** Home came back from an app: re-read anything that may have changed meanwhile. */
     void refresh(){}
 
+    /* ---------- A widget as one stop (fork): the arrows go from widget to widget, OK goes in to its controls ---------- */
+    private boolean entered;
+    /** Makes the whole card the thing that takes focus. A card that is already a single control (Weather) stays as it is. */
+    void whole(String id){
+        if(isFocusable())return;
+        setFocusable(true);setFocusableInTouchMode(true);setSoundEffectsEnabled(false);setPivotX(px(w/2));setPivotY(px(WidgetBoard.ROW_H/2));
+        setDescendantFocusability(FOCUS_BLOCK_DESCENDANTS);
+        setOnFocusChangeListener((v,f)->{lift(f);if(f){host.hero("widget:"+id,L.t(WidgetBoard.title(id)),"OK para entrar");host.step(0);}});
+        setOnClickListener(v->enter());
+    }
+    boolean entered(){return entered;}
+    /** Lets the focus in, to the main control. With nothing to press inside, the card only answers the press. */
+    private void enter(){
+        setDescendantFocusability(FOCUS_AFTER_DESCENDANTS);
+        View to=firstControl();
+        if(to==null){
+            java.util.ArrayList<View> list=new java.util.ArrayList<>();addFocusables(list,FOCUS_FORWARD);
+            for(View v:list)if(v!=this&&(to==null||WidgetBoard.centerY(v)<WidgetBoard.centerY(to)-2||Math.abs(WidgetBoard.centerY(v)-WidgetBoard.centerY(to))<=2&&WidgetBoard.centerX(v)<WidgetBoard.centerX(to)))to=v;
+        }
+        entered=to!=null&&to.requestFocus();
+        if(!entered){setDescendantFocusability(FOCUS_BLOCK_DESCENDANTS);press(this,1.04f);}
+    }
+    /** The controls stop taking focus; the caller moves it, to the card or elsewhere. */
+    void leave(){if(!entered)return;entered=false;setDescendantFocusability(FOCUS_BLOCK_DESCENDANTS);}
+    /** Where OK lands; null for the control at the top left. */
+    View firstControl(){return null;}
+    void lift(boolean focused){
+        GradientDrawable bg=round(focused?(light()?0xF2FFFFFF:0x38FFFFFF):(light()?0x8CFFFFFF:0x1FFFFFFF),22);
+        bg.setStroke(Math.max(1,px(focused?1.2f:.8f)),focused?(light()?0x33000000:0xB3FFFFFF):(light()?0x14000000:0x1FFFFFFF));setBackground(bg);
+        animate().cancel();float s=focused?1.04f:1;
+        // A modest shadow: the card is large, and its shadow is drawn every frame.
+        if(motion())animate().scaleX(s).scaleY(s).translationY(focused?-px(3):0).setDuration(focused?460:300).setInterpolator(focused?spring:ease).start();else{setScaleX(s);setScaleY(s);}
+        setElevation(px(focused?10:0));
+    }
+
     boolean light(){return host.light();}
     boolean motion(){return host.motion();}
     int px(float v){return Math.round(v*host.unit());}
@@ -32,9 +67,9 @@ abstract class Widget extends FrameLayout {
     int focusFill(){return light()?0xFF1D1D1F:0xFAFFFFFF;}
     int focusInk(){return light()?Color.WHITE:0xFF1D1D1F;}
     int restFill(){return light()?0x99FFFFFF:0x1AFFFFFF;}
-    LayoutParams pos(float width,float height,float x,float y){LayoutParams p=new LayoutParams(width<0?(int)width:px(width),height<0?(int)height:px(height));p.leftMargin=px(x);p.topMargin=px(y);return p;}
-    TextView text(String value,float size,int color,String family){
-        TextView t=new TextView(getContext());t.setText(value);t.setTextColor(color);t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,px(size));
+    LayoutParams pos(float width,float height,float x,float y){LayoutParams p=new LayoutParams(width<0?(int)width:px(width),height<0?(int)height:px(height));p.setMarginStart(px(x));p.topMargin=px(y);return p;}
+    TextView text(CharSequence value,float size,int color,String family){
+        TextView t=Lang.text(getContext());t.setText(value);t.setTextColor(color);t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,px(size));
         t.setTypeface(Typeface.create(family,Typeface.NORMAL));t.setIncludeFontPadding(false);t.setSingleLine(true);t.setEllipsize(android.text.TextUtils.TruncateAt.END);return t;
     }
     GradientDrawable round(int color,float radius){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(px(radius));return d;}
@@ -46,7 +81,7 @@ abstract class Widget extends FrameLayout {
             paint.accept(f);v.animate().cancel();float s=f?scale:1;
             if(motion())v.animate().scaleX(s).scaleY(s).setDuration(f?460:300).setInterpolator(f?spring:ease).start();else{v.setScaleX(s);v.setScaleY(s);}
             v.setElevation(px(f?12:0));
-            if(f){String[] h=hero.get();host.hero(h[0],h[1],h[2]);}
+            if(f){String[] h=hero.get();host.hero(h[0],h[1],h[2]);host.step(index);}
         });
         v.setOnClickListener(view->{host.open();press(v,scale);click.run();});
         paint.accept(false);
@@ -71,7 +106,7 @@ abstract class Widget extends FrameLayout {
             glyph.color(on?Color.WHITE:focused?focusInk():ink(0xE6));
             name.setTextColor(focused?focusInk():ink(0xF2));state.setTextColor(focused?(focusInk()&0x00FFFFFF|0xA6000000):ink(0x99));
         }
-        void set(String status,String hero,boolean active){if(!status.contentEquals(state.getText()))state.setText(status);detail=hero;if(active!=on){on=active;paint();}}
+        void set(String status,String hero,boolean active){if(!L.t(status).contentEquals(state.getText()))state.setText(status);detail=hero;if(active!=on){on=active;paint();}}
     }
     void press(View v,float scale){
         if(!motion())return;v.animate().cancel();

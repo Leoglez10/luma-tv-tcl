@@ -22,6 +22,19 @@ final class InputsWidget extends Widget {
     /** How many inputs the last look found; WidgetBoard sizes the widget by it (two or three columns). */
     static volatile int count;
 
+    private static volatile Boolean known;
+    /** Whether this TV has inputs to show, without asking the TV input service on every Home rebuild: a TV's ports
+     *  do not come and go. The answer is remembered across launches and checked again in the background. */
+    static boolean available(Context context,android.content.SharedPreferences prefs){
+        if(Promo.on||demo)return !list(context).isEmpty();
+        if(known==null){
+            if(prefs.contains("has_inputs")){
+                known=prefs.getBoolean("has_inputs",false);if(count==0)count=prefs.getInt("input_count",0); // sizes the widget
+                WidgetBoard.IO.execute(()->{boolean now=!list(context.getApplicationContext()).isEmpty();known=now;prefs.edit().putBoolean("has_inputs",now).putInt("input_count",count).apply();});
+            } else {known=!list(context).isEmpty();prefs.edit().putBoolean("has_inputs",known).putInt("input_count",count).apply();}
+        }
+        return known;
+    }
     /** The inputs to show: hardware passthrough inputs (a CEC device replaces its port), then the tuner of the same
      *  vendor. Streaming apps' own inputs (IPTV and the like) are left out. */
     static ArrayList<Input> list(Context context){
@@ -39,7 +52,7 @@ final class InputsWidget extends Widget {
             if(!passthrough&&!tuner)continue;
             TvInputInfo shown=passthrough&&child.containsKey(info.getId())?child.get(info.getId()):info;
             Input in=new Input();in.id=shown.getId();in.tuner=tuner;in.cec=shown!=info;in.vendor=info.getServiceInfo().packageName;
-            in.name=label(shown,context);if(tuner&&(in.name.isEmpty()||in.name.matches("(?i)tv|tuner|antenna|atv|dtv")))in.name="TV en vivo";
+            in.name=label(shown,context);if(tuner&&(in.name.isEmpty()||in.name.matches("(?i)tv|tuner|antenna|atv|dtv")))in.name="Live TV";
             try{in.state=manager.getInputState(shown.getId());}catch(RuntimeException e){in.state=TvInputManager.INPUT_STATE_CONNECTED;}
             if(tuner)in.glyph="antenna";
             else if(in.cec){int[] cec=cec(shown);Devices.Device d=Devices.identify(in.name,cec[0],cec[1]);in.port=label(info,context);in.name=d.name;in.glyph=d.glyph;in.color=d.color;}
@@ -64,7 +77,7 @@ final class InputsWidget extends Widget {
         String[][] made={{"PS5","1","0"},{"Xbox Series X","2","1"},{"Apple TV","3","1"}};
         for(String[] m:made){Devices.Device d=Devices.identify(m[0],-1,Devices.PLAYBACK);Input in=new Input();in.id="promo:"+m[1];in.port="HDMI "+m[1];in.cec=true;in.made=true;
             in.name=d.name;in.glyph=d.glyph;in.color=d.color;in.state=Integer.parseInt(m[2]);out.add(in);}
-        Input tv=new Input();tv.id="promo:tv";tv.tuner=true;tv.made=true;tv.name="TV en vivo";tv.glyph="antenna";out.add(tv);
+        Input tv=new Input();tv.id="promo:tv";tv.tuner=true;tv.made=true;tv.name="Live TV";tv.glyph="antenna";out.add(tv);
     }
     private static void pretend(ArrayList<Input> out){
         String[][] made={{"PS5","0"},{"Xbox Series X","1"},{"NintendoSwitch","0"}};int i=0;
@@ -119,9 +132,9 @@ final class InputsWidget extends Widget {
         for(int i=0;i<tiles.size();i++)paint(tiles.get(i),inputs.get(i));
     }
     private void paint(Tile t,Input in){
-        String state=in.tuner?"Canales de antena y cable":in.state==TvInputManager.INPUT_STATE_CONNECTED?(in.cec?"Encendido":"Conectado"):in.state==TvInputManager.INPUT_STATE_CONNECTED_STANDBY?"En espera":"Nada conectado";
-        if(in.cec)state=in.port+" · "+state;
-        String hero=state+" · OK cambia a "+(in.cec?"este dispositivo":in.name);
+        String state=in.tuner?"Antenna and cable channels":in.state==TvInputManager.INPUT_STATE_CONNECTED?(in.cec?"On":"Connected"):in.state==TvInputManager.INPUT_STATE_CONNECTED_STANDBY?"Standby":"Nothing connected";
+        state=L.t(state);if(in.cec)state=in.port+" · "+state;
+        String hero=in.cec?L.f("{0} · OK switches to it",state):L.f("{0} · OK switches to {1}",state,L.t(in.name));
         t.set(state,hero,!in.tuner&&in.state==TvInputManager.INPUT_STATE_CONNECTED);
     }
     /** Every input, two to a row, over a dimmed Home; Back closes it. */
@@ -129,7 +142,7 @@ final class InputsWidget extends Widget {
         FrameLayout o=host.overlay();int rows=(inputs.size()+1)/2;float pw=PAD*2+tileW*2+GAP,ph=64+rows*(tileH+GAP)+PAD;
         FrameLayout panel=new FrameLayout(getContext());panel.setBackground(round(light()?0xF5F2F2F7:0xF51C1C1E,24));panel.setElevation(px(24));panel.setClipChildren(false);
         LayoutParams lp=new LayoutParams(px(pw),px(ph));lp.gravity=Gravity.CENTER;o.addView(panel,lp);
-        panel.addView(text("Entradas",20,ink(0xFF),"sans-serif-medium"),pos(pw-48,26,24,22));
+        panel.addView(text("Inputs",20,ink(0xFF),"sans-serif-medium"),pos(pw-48,26,24,22));
         View first=null;
         for(int i=0;i<inputs.size();i++){final Input in=inputs.get(i);
             Tile t=new Tile(in.glyph,in.name,tileW,tileH,i,()->{host.closeOverlay();open(in);});t.key="input:"+in.id;t.tint=in.color;paint(t,in);
