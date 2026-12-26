@@ -24,6 +24,41 @@ abstract class Widget extends FrameLayout {
     /** Home came back from an app: re-read anything that may have changed meanwhile. */
     void refresh(){}
 
+    /* ---------- A widget as one stop (fork): the arrows go from widget to widget, OK goes in to its controls ---------- */
+    private boolean entered;
+    /** Makes the whole card the thing that takes focus. A card that is already a single control (Weather) stays as it is. */
+    void whole(String id){
+        if(isFocusable())return;
+        setFocusable(true);setFocusableInTouchMode(true);setSoundEffectsEnabled(false);setPivotX(px(w/2));setPivotY(px(WidgetBoard.ROW_H/2));
+        setDescendantFocusability(FOCUS_BLOCK_DESCENDANTS);
+        setOnFocusChangeListener((v,f)->{lift(f);if(f){host.hero("widget:"+id,L.t(WidgetBoard.title(id)),"OK para entrar");host.step(0);}});
+        setOnClickListener(v->enter());
+    }
+    boolean entered(){return entered;}
+    /** Lets the focus in, to the main control. With nothing to press inside, the card only answers the press. */
+    private void enter(){
+        setDescendantFocusability(FOCUS_AFTER_DESCENDANTS);
+        View to=firstControl();
+        if(to==null){
+            java.util.ArrayList<View> list=new java.util.ArrayList<>();addFocusables(list,FOCUS_FORWARD);
+            for(View v:list)if(v!=this&&(to==null||WidgetBoard.centerY(v)<WidgetBoard.centerY(to)-2||Math.abs(WidgetBoard.centerY(v)-WidgetBoard.centerY(to))<=2&&WidgetBoard.centerX(v)<WidgetBoard.centerX(to)))to=v;
+        }
+        entered=to!=null&&to.requestFocus();
+        if(!entered){setDescendantFocusability(FOCUS_BLOCK_DESCENDANTS);press(this,1.04f);}
+    }
+    /** The controls stop taking focus; the caller moves it, to the card or elsewhere. */
+    void leave(){if(!entered)return;entered=false;setDescendantFocusability(FOCUS_BLOCK_DESCENDANTS);}
+    /** Where OK lands; null for the control at the top left. */
+    View firstControl(){return null;}
+    void lift(boolean focused){
+        GradientDrawable bg=round(focused?(light()?0xF2FFFFFF:0x38FFFFFF):(light()?0x8CFFFFFF:0x1FFFFFFF),22);
+        bg.setStroke(Math.max(1,px(focused?1.2f:.8f)),focused?(light()?0x33000000:0xB3FFFFFF):(light()?0x14000000:0x1FFFFFFF));setBackground(bg);
+        animate().cancel();float s=focused?1.04f:1;
+        // A modest shadow: the card is large, and its shadow is drawn every frame.
+        if(motion())animate().scaleX(s).scaleY(s).translationY(focused?-px(3):0).setDuration(focused?460:300).setInterpolator(focused?spring:ease).start();else{setScaleX(s);setScaleY(s);}
+        setElevation(px(focused?10:0));
+    }
+
     boolean light(){return host.light();}
     boolean motion(){return host.motion();}
     int px(float v){return Math.round(v*host.unit());}

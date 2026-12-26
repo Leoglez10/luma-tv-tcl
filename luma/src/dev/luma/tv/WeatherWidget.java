@@ -57,14 +57,7 @@ final class WeatherWidget extends Widget {
         boolean was=active;super.setActive(value);removeCallbacks(tick);
         if(value&&!was)post(tick);
     }
-    private void paintFocus(){
-        GradientDrawable bg=round(focused?(light()?0xF2FFFFFF:0x38FFFFFF):(light()?0x8CFFFFFF:0x1FFFFFFF),22);
-        bg.setStroke(Math.max(1,px(focused?1.2f:.8f)),focused?(light()?0x33000000:0xB3FFFFFF):(light()?0x14000000:0x1FFFFFFF));setBackground(bg);
-        animate().cancel();float s=focused?1.04f:1;
-        // A modest shadow: the card is large, and its shadow is drawn every frame.
-        if(motion())animate().scaleX(s).scaleY(s).translationY(focused?-px(3):0).setDuration(focused?460:300).setInterpolator(focused?spring:ease).start();else{setScaleX(s);setScaleY(s);}
-        setElevation(px(focused?10:0));
-    }
+    private void paintFocus(){lift(focused);}
     /** Where the forecast is for (Places), or Miami in the promo demo (Promo). */
     Places.Place place(){return Promo.on?new Places.Place(Promo.city(),"","US",Promo.MIAMI[0],Promo.MIAMI[1]):Places.current(getContext(),host.prefs());}
     String city(){Places.Place p=place();return p==null?Daylight.city():p.name;}

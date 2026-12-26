@@ -58,6 +58,7 @@ El inicio tiene tres páginas de widgets sobre tu fila de apps:
 De Luma original se conservan los fondos animados, el modo claro de día y oscuro de noche, mantener OK sobre una app
 para moverla u ocultarla, y todas las apps al seguir bajando desde Inicio (los diseños
 de Inicio más pequeños conservan la pestaña Apps).
+En los widgets, las flechas pasan de uno a otro y OK entra a sus botones; Atrás sale.
 
 ## 📦 Instalación
 

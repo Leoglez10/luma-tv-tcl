@@ -107,7 +107,7 @@ final class WidgetBoard extends FrameLayout {
         FrameLayout page=pageViews.get(p);ArrayList<Widget> list=widgets.get(p);float x=X;
         for(String id:layout.get(p)){
             if(id.equals("house"))continue;
-            Widget w=create(id);if(w==null)continue;
+            Widget w=create(id);if(w==null)continue;w.whole(id);
             page.addView(w,lp(width(id),ROW_H,x,ROW_Y));list.add(w);x+=width(id)+GAP;
         }
     }
@@ -115,7 +115,16 @@ final class WidgetBoard extends FrameLayout {
     private final Runnable fillRest=new Runnable(){public void run(){
         for(int p=0;p<layout.size();p++)if(p<filled.length&&!filled[p]){fill(p);postDelayed(this,120);return;}
     }};
-    @Override protected void onAttachedToWindow(){super.onAttachedToWindow();postDelayed(fillRest,700);}
+    @Override protected void onAttachedToWindow(){super.onAttachedToWindow();postDelayed(fillRest,700);getViewTreeObserver().addOnGlobalFocusChangeListener(focusMoved);}
+    private Widget entered(){for(Widget w:widgets.get(index))if(w.entered())return w;return null;}
+    /** A widget is left when the focus ends up elsewhere on Home (the Home button, say). Checked once things settle: a
+     *  widget that rebuilds its cards drops the focus for a moment, and a panel gives it back when it closes. */
+    private final ViewTreeObserver.OnGlobalFocusChangeListener focusMoved=(from,to)->post(()->{
+        Widget w=entered();if(w==null||w.hasFocus()&&!w.isFocused())return;
+        View now=getRootView().findFocus();if(now!=null&&getParent()!=null&&isDescendant((ViewGroup)getParent(),now))w.leave();
+    });
+    /** Back from a widget's controls: the whole card takes the focus again. */
+    boolean back(){Widget w=entered();if(w==null||!w.hasFocus())return false;w.leave();return w.requestFocus();}
     private Widget create(String id){
         Context c=getContext();
         switch(id){
@@ -136,7 +145,7 @@ final class WidgetBoard extends FrameLayout {
 
     void setActive(boolean value){active=value;for(int p=0;p<widgets.size();p++)for(Widget w:widgets.get(p))w.setActive(value&&p==index);}
     void refresh(){for(Widget w:widgets.get(index))w.refresh();}
-    @Override protected void onDetachedFromWindow(){active=false;removeCallbacks(wake);removeCallbacks(fillRest);for(ArrayList<Widget> list:widgets)for(Widget w:list)w.setActive(false);super.onDetachedFromWindow();}
+    @Override protected void onDetachedFromWindow(){getViewTreeObserver().removeOnGlobalFocusChangeListener(focusMoved);active=false;removeCallbacks(wake);removeCallbacks(fillRest);for(ArrayList<Widget> list:widgets)for(Widget w:list)w.setActive(false);super.onDetachedFromWindow();}
     /** Wakes the widgets of the page that has just landed (see show). */
     private final Runnable wake=()->{if(!isAttachedToWindow())return;for(Widget w:widgets.get(index)){w.setActive(active);if(active)w.refresh();}};
 
@@ -163,9 +172,15 @@ final class WidgetBoard extends FrameLayout {
         }
     }
 
-    /** Focus stays inside the current page; past its edges it turns the page, goes up to the tabs or down to the apps. */
+    /** Whole widgets take the focus, or the controls of the one entered with OK. Focus stays inside the current page; past its edges it turns the page, goes up to the tabs or down to the apps. */
     @Override public View focusSearch(View focused,int direction){
         if(focused==null||index>=pageViews.size()||!isDescendant(pageViews.get(index),focused))return super.focusSearch(focused,direction);
+        Widget inside=entered();
+        if(inside!=null&&isDescendant(inside,focused)){
+            View near=FocusFinder.getInstance().findNextFocus(inside,focused,direction);
+            if(near!=null&&near!=inside)return near;
+            inside.leave();focused=inside; // past its edge the arrows move between whole widgets again
+        }
         View next=FocusFinder.getInstance().findNextFocus(pageViews.get(index),focused,direction);
         if(next!=null)return next;
         switch(direction){

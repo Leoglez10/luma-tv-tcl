@@ -159,7 +159,7 @@ final class NowPlayingWidget extends Widget {
         progress();
         handler.removeCallbacks(tick);if(active&&Promo.playing)handler.postDelayed(tick,1000);
     }
-    private View firstControl(){if(play.getVisibility()==VISIBLE)return play;return shortcuts.getChildCount()>0?shortcuts.getChildAt(0):null;}
+    @Override View firstControl(){if(play.getVisibility()==VISIBLE)return play;return shortcuts.getChildCount()>0?shortcuts.getChildAt(0):null;}
     private String shortcutKey="";
     private void fillShortcuts(){
         ArrayList<String> apps=new ArrayList<>();

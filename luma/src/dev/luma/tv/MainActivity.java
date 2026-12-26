@@ -2080,6 +2080,7 @@ public final class MainActivity extends Activity {
     }
     @Override public void onBackPressed() {
         if (overlay!=null) { closeOverlay(true); return; }
+        if (page.equals("home")&&board!=null&&board.back()) return;
         if (!page.equals("home")) showPage("home",true);
         else if(minimalHome()){if(focusedTab()>=0&&!tiles.isEmpty())focusFirst();else focusMinimalNavigation();}
         else if (scroll!=null && scroll.getScrollY()>0) {if(!drawer())scroll.smoothScrollTo(0,0);if(!tiles.isEmpty())tiles.get(0).requestFocus();}
