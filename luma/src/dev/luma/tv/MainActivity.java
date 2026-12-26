@@ -161,7 +161,7 @@ public final class MainActivity extends Activity {
     private boolean stopped;
     private final Runnable releaseScenery=()->{if(stopped&&wallpaper!=null)wallpaper.release();};
     @Override protected void onStop(){
-        super.onStop();stopped=true;updater.visible(false);
+        super.onStop();endMove(false);stopped=true;updater.visible(false);
         // A quick trip into an app and back keeps the wallpaper; a film's worth of time away gives its memory back.
         handler.removeCallbacks(releaseScenery);handler.postDelayed(releaseScenery,90_000);
     }
@@ -186,7 +186,7 @@ public final class MainActivity extends Activity {
     @Override public void onWindowFocusChanged(boolean focused) { super.onWindowFocusChanged(focused);if(wallpaper!=null)wallpaper.syncAmbient();syncSnowfall(); }
     @Override protected void onDestroy() { if(updater!=null)updater.unlisten(updateListener); try{unregisterReceiver(packages);}catch(IllegalArgumentException ignored){} if(wallpaper!=null){wallpaper.pauseAmbient();wallpaper.surfaceThread.quitSafely();}super.onDestroy(); handler.removeCallbacksAndMessages(null); loader.shutdownNow();appLoader.shutdownNow(); if(sonic!=null)sonic.release(); }
     @Override protected void onNewIntent(Intent intent) {
-        super.onNewIntent(intent);
+        super.onNewIntent(intent);endMove(false);
         String date=intent.getStringExtra("luma.date");
         if(date!=null){
             try{dateShift=date.equals("now")?0:new SimpleDateFormat(date.length()>16?"yyyy-MM-dd'T'HH:mm:ss":"yyyy-MM-dd'T'HH:mm",Locale.US).parse(date).getTime()-System.currentTimeMillis();}catch(java.text.ParseException ignored){}
@@ -220,6 +220,7 @@ public final class MainActivity extends Activity {
         int key=e.getKeyCode();Voice voice=Voice.get(this);
         if(Voice.micKey(key)&&voice.ownsMic()){if(e.getAction()==KeyEvent.ACTION_DOWN&&e.getRepeatCount()==0)voice.toggle();return true;}
         if(key==KeyEvent.KEYCODE_BACK&&voice.listening()){if(e.getAction()==KeyEvent.ACTION_UP)voice.cancel();return true;}
+        if(mover!=null&&overlay==null&&moveKey(e))return true;
         return super.dispatchKeyEvent(e);
     }
     @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] results){
@@ -316,6 +317,74 @@ public final class MainActivity extends Activity {
         if(!motion()){scroll.scrollTo(0,to);return;}
         drawerMove=ObjectAnimator.ofInt(scroll,"scrollY",scroll.getScrollY(),to);drawerMove.setDuration(420);drawerMove.setInterpolator(ease);drawerMove.start();
     }
+    /* Moving an app: the arrows carry it, OK drops it, Back puts it back. A hidden view holds the focus meanwhile. */
+    private ShelfMove mover;private View moverFocus,moverHint;private boolean moverPressed;
+    private void startMove(App app){
+        if(!loaded||!page.equals("home")||!drawer()||overlay!=null||mover!=null)return;
+        List<List<String>> sections=new ArrayList<>();for(int s=0;s<=AppCategory.NAMES.length;s++)sections.add(new ArrayList<>());
+        for(Tile t:tiles)sections.get(grid.section(grid.row(t.index))).add(t.app.pkg);
+        mover=new ShelfMove(sections,app.pkg,pkg->1+category(appIndex.get(pkg)));moverPressed=false;
+        moverFocus=new View(this);moverFocus.setFocusable(true);moverFocus.setFocusableInTouchMode(true);root.addView(moverFocus,pos(1,1,0,0));moverFocus.requestFocus();
+        TextView hint=text("Flechas: mover   ·   OK: soltar   ·   Atrás: cancelar",13.5f,Color.WHITE,"sans-serif-medium");hint.setGravity(Gravity.CENTER);hint.setPadding(px(20),0,px(20),0);
+        hint.setBackground(shape(0xF01C1C1E,18));hint.setTranslationZ(px(60));
+        FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(-2,px(36));lp.gravity=Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL;lp.bottomMargin=px(14);root.addView(hint,lp);moverHint=hint;
+        liftHeld();
+    }
+    private Tile heldTile(){for(Tile t:tiles)if(t.app.pkg.equals(mover.held))return t;return null;}
+    private void liftHeld(){Tile t=heldTile();if(t==null)return;t.lift(true);((View)t.getParent()).setTranslationZ(px(20));}
+    private boolean moveKey(KeyEvent e){
+        int key=L.mirror(e.getKeyCode());boolean down=e.getAction()==KeyEvent.ACTION_DOWN;
+        if(key==KeyEvent.KEYCODE_BACK||key==KeyEvent.KEYCODE_DPAD_CENTER||key==KeyEvent.KEYCODE_ENTER){
+            // On release, so the app that takes the focus back never sees half a press.
+            if(down){if(e.getRepeatCount()==0)moverPressed=true;}else if(moverPressed)endMove(key!=KeyEvent.KEYCODE_BACK);
+            return true;
+        }
+        int dx=key==KeyEvent.KEYCODE_DPAD_RIGHT?1:key==KeyEvent.KEYCODE_DPAD_LEFT?-1:0,dy=key==KeyEvent.KEYCODE_DPAD_DOWN?1:key==KeyEvent.KEYCODE_DPAD_UP?-1:0;
+        if(dx==0&&dy==0)return false;
+        if(down&&e.getRepeatCount()%3==0){lastDirectionX=dx*(L.rtl()?-1:1);lastDirectionY=dy;if(mover.step(dy,dx))reflow();}
+        return true;
+    }
+    /** Lays the drawer out as the mover has it, with the same tiles: each slides from where it was. */
+    private void reflow(){
+        ArrayList<App> list=new ArrayList<>();List<List<String>> sections=mover.sections();int[] sizes=new int[sections.size()];
+        for(int s=0;s<sizes.length;s++){sizes[s]=sections.get(s).size();for(String pkg:sections.get(s))list.add(appIndex.get(pkg));}
+        Map<App,Tile> pool=new HashMap<>();Map<Tile,float[]> from=new HashMap<>();
+        for(Tile t:tiles){
+            View row=(View)t.getParent();t.animate().cancel();pool.put(t.app,t);
+            from.put(t,new float[]{row.getLeft()+t.getLeft()+t.getTranslationX(),row.getTop()+t.getTop()+t.getTranslationY()});
+        }
+        for(Tile t:tiles)((ViewGroup)t.getParent()).removeView(t);
+        rows.removeAllViews();tiles.clear();grid=new AppGrid(sizes);addAppRows(list,0,pool);
+        liftHeld();Tile held=heldTile();if(held!=null)scrollDrawer(grid.row(held.index));
+        rows.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener(){public boolean onPreDraw(){
+            rows.getViewTreeObserver().removeOnPreDrawListener(this);drawerMoved(scroll.getScrollY());
+            for(Tile t:tiles){
+                float[] was=from.get(t);View row=(View)t.getParent();if(was==null)continue;
+                float x=was[0]-row.getLeft()-t.getLeft(),y=was[1]-row.getTop()-t.getTop();
+                if(!motion()||x==0&&y==0){t.setTranslationX(0);t.setTranslationY(0);continue;}
+                t.setTranslationX(x);t.setTranslationY(y);t.animate().translationX(0).translationY(0).setDuration(260).setInterpolator(ease).start();
+            }
+            return true;
+        }});
+    }
+    private void endMove(boolean keep){
+        ShelfMove m=mover;if(m==null)return;
+        if(!keep&&m.moved()){m.reset();reflow();}
+        if(keep&&m.moved()){
+            LinkedHashSet<String> ids=new LinkedHashSet<>();Set<String> hidden=new HashSet<>(prefs.getStringSet("hidden",Collections.emptySet()));
+            List<List<String>> sections=m.sections();for(List<String> s:sections)ids.addAll(s);
+            ids.addAll(order());hidden.removeAll(sections.get(0));
+            SharedPreferences.Editor edit=prefs.edit().putString("order",String.join(",",ids)).putStringSet("hidden",hidden).putInt("favourites",sections.get(0).size());
+            if(m.section>0)edit.putInt("category_"+m.held,m.section-1);
+            edit.apply();saveHomeArt();
+        }
+        Tile t=heldTile();if(t!=null)((View)t.getParent()).setTranslationZ(0);
+        mover=null;if(t!=null)t.requestFocus();
+        clearMover();
+    }
+    private void clearMover(){mover=null;if(moverFocus!=null){root.removeView(moverFocus);root.removeView(moverHint);moverFocus=null;moverHint=null;}}
+    /** How many apps the first row has; the owner changes it by carrying apps in and out. */
+    private int favourites(){return Math.max(1,Math.min(AppGrid.COLUMNS,prefs.getInt("favourites",AppGrid.COLUMNS)));}
     private int category(App app){return prefs.getInt("category_"+app.pkg,AppCategory.of(app.pkg,app.category));}
     private void chooseCategory(App app){
         menu("Categoría",AppCategory.NAMES,category(app),choice->{prefs.edit().putInt("category_"+app.pkg,choice).apply();selectedPackage=app.pkg;showPage(page,true);});
@@ -615,7 +684,7 @@ public final class MainActivity extends Activity {
     }
 
     private void showPage(String next, boolean focus) {
-        String previous=page;
+        String previous=page;clearMover();
         boolean transition=loaded && !previous.equals(next) && motion();
         for(Animator animation:pageAnimations)animation.cancel();pageAnimations.clear();
         for(Tile tile:tiles) tile.movement.stop();
@@ -708,12 +777,13 @@ public final class MainActivity extends Activity {
     }
 
     private void renderAppShelf(boolean focus){
+        endMove(false); // an app was installed or removed meanwhile
         boolean home=page.equals("home"),compact=compactHome(),drawer=home&&drawer();
         ArrayList<App> list=visibleApps(!home);
         int[] sizes={list.size()};
         if(drawer&&loaded){
             // Below the favourites, every other app by category, those hidden from Home included.
-            while(list.size()>AppGrid.COLUMNS)list.remove(list.size()-1);
+            while(list.size()>favourites())list.remove(list.size()-1);
             ArrayList<App> rest=visibleApps(true);rest.removeAll(list);
             sizes=new int[1+AppCategory.NAMES.length];sizes[0]=list.size();
             for(int c=0;c<AppCategory.NAMES.length;c++)for(App app:rest)if(category(app)==c){list.add(app);sizes[1+c]++;}
@@ -722,14 +792,14 @@ public final class MainActivity extends Activity {
             // The first three favourites, in the order set with Hold OK.
             while(list.size()>3)list.remove(list.size()-1);
         }
-        if(home&&!(drawer&&loaded))sizes[0]=Math.min(AppGrid.COLUMNS,list.size());
+        if(home&&!(drawer&&loaded))sizes[0]=Math.min(drawer?favourites():AppGrid.COLUMNS,list.size());
         AppGrid next=new AppGrid(sizes);
         int count=next.count,kept=tiles.size();boolean same=kept>0&&(next.extend(grid)||next.same(grid));
         for(int i=0;same&&i<kept;i++)same=tiles.get(i).app==list.get(i);
         if(same&&kept==count)return;
         if(same){
             // A cold start shows the favourites from the cache; the rest joins below without touching them.
-            grid=next;addAppRows(list,next.row(kept));return;
+            grid=next;addAppRows(list,next.row(kept),null);return;
         }
         grid=next;
         for(Tile tile:tiles)tile.movement.stop();
@@ -739,7 +809,7 @@ public final class MainActivity extends Activity {
         } else if (list.isEmpty()) {
             rows.addView(text("Your home is empty. Find your apps in the Apps tab.",15,ink(0xBB),"sans-serif"));
         } else {
-            addAppRows(list,0);
+            addAppRows(list,0,null);
         }
         if(focus){
             // The window's first focus goes to the favourite at once (not to the 3D home, the first focusable in the
@@ -750,7 +820,8 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private void addAppRows(List<App> list,int from){
+    /** Adds the grid's rows from one on. pool: tiles to use again, by app; null makes new ones. */
+    private void addAppRows(List<App> list,int from,Map<App,Tile> pool){
         for (int r=from;r<grid.rows();r++) {
             // Apps don't overlap: a fading row needs no off-screen copy of itself on every frame.
             LinearLayout row=new LinearLayout(this){@Override public boolean hasOverlappingRendering(){return false;}}; row.setOrientation(LinearLayout.HORIZONTAL);
@@ -761,7 +832,8 @@ public final class MainActivity extends Activity {
                 heading.setAlpha(.5f);rows.addView(heading,new LinearLayout.LayoutParams(-1,px(HEADING)));
             }
             for (int i=start;i<end;i++) {
-                Tile tile=new Tile(list.get(i),i);
+                Tile tile=pool==null?null:pool.get(list.get(i));
+                if(tile==null)tile=new Tile(list.get(i),i);else tile.index=i;
                 LinearLayout.LayoutParams tp=new LinearLayout.LayoutParams(px(132),px(108));
                 if (i>start) tp.setMarginStart(px(14.4f));
                 row.addView(tile,tp); tiles.add(tile);
@@ -1310,21 +1382,25 @@ public final class MainActivity extends Activity {
 
     private void appMenu(App app) {
         Set<String> hidden=new HashSet<>(prefs.getStringSet("hidden",Collections.emptySet()));
-        ArrayList<String> choices=new ArrayList<>(Arrays.asList("Open","Move to first position","Move left","Move right",hidden.contains(app.pkg)?"Show on Home":"Hide from Home","App info"));
-        if(drawer())choices.add("Cambiar categoría");
-        // Left and right are the neighbours on screen: in the drawer, the apps of the same category.
-        List<App> peers=visibleApps(!page.equals("home"));
-        for(Tile t:tiles)if(t.app==app&&page.equals("home")&&grid.section(grid.row(t.index))>0){
-            peers=new ArrayList<>();for(Tile o:tiles)if(grid.section(grid.row(o.index))==grid.section(grid.row(t.index)))peers.add(o.app);
+        String[] choices=new String[]{"Open","Move to first position","Move left","Move right",hidden.contains(app.pkg)?"Show on Home":"Hide from Home","App info"};
+        // Fork: the drawer carries apps instead (startMove); its menu maps onto upstream's choices.
+        final boolean carry=page.equals("home")&&drawer();final int[] map={0,-1,-2,5,4};
+        if(carry){
+            choices=new String[]{"Open","Mover","Cambiar categoría","App info","Hide from Home"};
+            // Hiding means leaving the favourites' row: the apps below are not on it.
+            boolean favourite=false;for(Tile t:tiles)favourite|=t.app==app&&grid.section(grid.row(t.index))==0;
+            if(!favourite)choices=Arrays.copyOf(choices,4);
         }
-        final List<App> row=peers;
-        menu(app.label,choices.toArray(new String[0]),-1,index-> {
-            if (index==6) { chooseCategory(app); return; }
+        menu(app.label,choices,-1,picked-> {
+            int index=carry?map[picked]:picked;
+            if (index==-1) { root.post(()->startMove(app)); return; } // once the menu has given the focus back
+            if (index==-2) { chooseCategory(app); return; }
             if (index==0) { launch(app); return; }
             if (index==5) { startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:"+app.pkg))); return; }
-            ArrayList<String> ids=order(); int at=row.indexOf(app),to=index==2?at-1:at+1;
+            ArrayList<String> ids=order(); int current=ids.indexOf(app.pkg);
             if (index==1) { ids.remove(app.pkg); ids.add(0,app.pkg); hidden.remove(app.pkg); }
-            if ((index==2||index==3) && at>=0 && to>=0 && to<row.size()) Collections.swap(ids,ids.indexOf(app.pkg),ids.indexOf(row.get(to).pkg));
+            if (index==2 && current>0) Collections.swap(ids,current,current-1);
+            if (index==3 && current<ids.size()-1) Collections.swap(ids,current,current+1);
             if (index==4) { if (hidden.contains(app.pkg)) hidden.remove(app.pkg); else hidden.add(app.pkg); }
             prefs.edit().putString("order",String.join(",",ids)).putStringSet("hidden",hidden).apply();
             saveHomeArt();
@@ -2116,8 +2192,15 @@ public final class MainActivity extends Activity {
         final Shine light;
         final GradientDrawable rim;
         final TextView label;
-        final int index;
+        int index;
         final TileMotion movement;
+        /** The look of the app in focus, or held to be moved. */
+        void lift(boolean f){
+            movement.focus(f);
+            face.setElevation(px(f?14:2));rim.setAlpha(f?210:0);
+            label.animate().cancel();if(motion())label.animate().alpha(f?1:0).translationY(f?0:-px(3)).setDuration(f?260:140).setInterpolator(ease).start();else label.setAlpha(f?1:0);
+            setTranslationZ(px(f?20:0));
+        }
         Tile(App item,int number) {
             super(MainActivity.this);app=item;index=number;
             setClipChildren(false);setClipToPadding(false);setFocusable(true);setFocusableInTouchMode(true);setSoundEffectsEnabled(false);
@@ -2135,10 +2218,7 @@ public final class MainActivity extends Activity {
             addView(label,pos(160,22,-14,88));
             movement=new TileMotion(this);
             setOnFocusChangeListener((v,f)-> {
-                movement.focus(f);
-                face.setElevation(px(f?14:2));rim.setAlpha(f?210:0);
-                label.animate().cancel();if(motion())label.animate().alpha(f?1:0).translationY(f?0:-px(3)).setDuration(f?260:140).setInterpolator(ease).start();else label.setAlpha(f?1:0);
-                setTranslationZ(px(f?20:0));
+                lift(f);
                 if(f) {
                     int row=grid.row(index);
                     selectApp(app);wallpaper.follow(row*6+grid.col(index));
