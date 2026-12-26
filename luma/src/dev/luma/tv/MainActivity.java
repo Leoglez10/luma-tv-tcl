@@ -531,6 +531,7 @@ public final class MainActivity extends Activity {
         appIndex=index;
         loaded=complete;
         if(overlay==null&&!page.equals("settings"))renderAppShelf(focus);
+        if(board!=null)board.refresh(); // on a cold start the widgets loaded before the apps were known
     }
 
     private void saveHomeArt(){
