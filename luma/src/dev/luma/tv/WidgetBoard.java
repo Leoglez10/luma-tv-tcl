@@ -181,10 +181,11 @@ final class WidgetBoard extends FrameLayout {
     static float centerY(View v){int[] l=new int[2];v.getLocationOnScreen(l);return l[1]+v.getHeight()/2f;}
 
     /** Turns to the next (+1) or previous (-1) page and returns the control to focus there: the one nearest the
-     *  edge it was entered from, at about the same height. At the first or last page the row nudges and stays. */
+     *  edge it was entered from, at about the same height. Past the last page comes the first, and the other way
+     *  round (fork); a single page nudges and stays. */
     View flip(int direction,View from){
-        int next=index+direction;
-        if(next<0||next>=layout.size()){nudge(direction);return from;}
+        if(layout.size()<2){nudge(direction);return from;}
+        int next=Math.floorMod(index+direction,layout.size());
         float y=from==null?0:centerY(from);
         show(next,direction);
         if(onHouse())return host.houseEntry(direction);
