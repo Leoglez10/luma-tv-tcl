@@ -694,7 +694,7 @@ public final class MainActivity extends Activity {
         scroll.addView(rows,new ScrollView.LayoutParams(-1,-2));
         if(drawer){
             drawerOpen=388-lift-DRAWER_Y;
-            rows.setPadding(px(48),px(drawerOpen+16),px(48),px(30));rows.setMinimumHeight(px(drawerOpen)+px(540-DRAWER_Y));
+            rows.setPadding(px(48),px(drawerOpen+16),px(48),px(100)); // room for the last row to stop where the others dorows.setMinimumHeight(px(drawerOpen)+px(540-DRAWER_Y));
             scroll.setOnScrollChangeListener((v,x,y,oldX,oldY)->drawerMoved(y));
             // Below the widgets, so a tap from the phone remote still reaches them.
             content.addView(scroll,0,pos(960,540-DRAWER_Y,0,DRAWER_Y));
@@ -743,7 +743,8 @@ public final class MainActivity extends Activity {
 
     private void addAppRows(List<App> list,int from){
         for (int r=from;r<grid.rows();r++) {
-            LinearLayout row=new LinearLayout(this); row.setOrientation(LinearLayout.HORIZONTAL);
+            // Apps don't overlap: a fading row needs no off-screen copy of itself on every frame.
+            LinearLayout row=new LinearLayout(this){@Override public boolean hasOverlappingRendering(){return false;}}; row.setOrientation(LinearLayout.HORIZONTAL);
             row.setClipChildren(false); row.setClipToPadding(false); row.setGravity(Gravity.TOP);
             int start=grid.start(r),end=r+1<grid.rows()?grid.start(r+1):grid.count;
             for (int i=start;i<end;i++) {

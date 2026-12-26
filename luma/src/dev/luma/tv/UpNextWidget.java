@@ -161,6 +161,7 @@ final class UpNextWidget extends Widget {
         if(items.size()>SHOWN)cards.addView(more(),pos(MORE_W,cardH,PAD+SHOWN*(cardW+GAP_X),CARD_Y));
         if(focusedSlot>=0&&cards.getChildCount()>0)cards.getChildAt(Math.min(focusedSlot,cards.getChildCount()-1)).requestFocus();
     }
+    @Override View firstControl(){return cards.getChildAt(0);} // not the + button, which sits a little higher
     private View card(Item item,int slot){
         Context c=getContext();
         FrameLayout cell=new FrameLayout(c);cell.setClipChildren(false);
