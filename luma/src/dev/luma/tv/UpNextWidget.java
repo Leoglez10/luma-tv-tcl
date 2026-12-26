@@ -32,7 +32,7 @@ final class UpNextWidget extends Widget {
     static final Set<String> HIDDEN=new HashSet<>(Arrays.asList("com.univision.prendetv"));
     static final float PAD=18,GAP_X=12,CARD_Y=38;
     /** Posters already decoded, by link: Home rebuilds often (every return from an app), posters rarely change. */
-    static final LinkedHashMap<String,Bitmap> posters=new LinkedHashMap<String,Bitmap>(16,.75f,true){@Override protected boolean removeEldestEntry(Map.Entry<String,Bitmap> e){return size()>12;}};
+    static final android.util.LruCache<String,Bitmap> posters=new android.util.LruCache<String,Bitmap>(6*1024*1024){@Override protected int sizeOf(String key,Bitmap b){return b.getByteCount();}};
     static final class Item{String key,title,line,detail,pkg,art;Intent intent;float progress=-1;boolean app,allow;}
 
     final float cardW=(w-PAD*2-GAP_X*SHOWN-MORE_W)/SHOWN,cardH=cardW*9/16;
@@ -43,32 +43,39 @@ final class UpNextWidget extends Widget {
 
     UpNextWidget(Context context,WidgetBoard.Host host){
         super(context,host,WidgetBoard.width("upnext"));
-        TextView caption=text("A continuación",12.5f,ink(0x99),"sans-serif-medium");addView(caption,pos(200,16,PAD+2,14));
+        TextView caption=text("Up Next",12.5f,ink(0x99),"sans-serif-medium");addView(caption,pos(200,16,PAD+2,14));
         cards=new FrameLayout(context);cards.setClipChildren(false);cards.setClipToPadding(false);addView(cards,new LayoutParams(-1,-1));
-        empty=text("Las series y videos que empieces aparecerán aquí.",13,ink(0x99),"sans-serif");empty.setGravity(Gravity.CENTER);empty.setVisibility(GONE);addView(empty,pos(w-PAD*2,20,PAD,88));
+        empty=text("Shows and videos you start will appear here.",13,ink(0x99),"sans-serif");empty.setGravity(Gravity.CENTER);empty.setVisibility(GONE);addView(empty,pos(w-PAD*2,20,PAD,88));
         refresh();
     }
     @Override void refresh(){
         final Context app=getContext().getApplicationContext();
-        WidgetBoard.IO.execute(()->{ArrayList<Item> items=load(app);post(()->show(items));});
+        WidgetBoard.IO.execute(()->{
+            ArrayList<Item> items;
+            try{items=load(app);}catch(RuntimeException e){return;} // an uncaught error on the pool would end the launcher
+            post(()->show(items));
+        });
     }
 
     private ArrayList<Item> load(Context context){
         ArrayList<Item> items=new ArrayList<>();HashSet<String> seen=new HashSet<>();
-        if(Promo.on){for(Object[] v:Promo.VIDEOS){Item i=new Item();i.pkg="com.google.android.youtube.tv";i.key="promo:"+v[0];i.title=(String)v[0];i.line=(String)v[1];i.detail=(String)v[2];i.art="res:"+v[3];i.progress=(Float)v[4]>0?(Float)v[4]:-1;items.add(i);}return items;}
+        if(Promo.on){for(Object[] v:Promo.videos()){Item i=new Item();i.pkg="com.google.android.youtube.tv";i.key="promo:"+v[0];i.title=(String)v[0];
+            if(v[2] instanceof Integer){int m=(Integer)v[2];String state=m>0?left(m*60000L):L.t("Next episode");i.line=join(state,"YouTube");i.detail=join((String)v[1],join(state,L.f("in {0}","YouTube")));}
+            else{i.line=(String)v[1];i.detail=(String)v[2];}i.art=v[3] instanceof String?(String)v[3]:"res:"+v[3];i.progress=(Float)v[4]>0?(Float)v[4]:-1;items.add(i);}return items;}
         boolean listings=context.checkSelfPermission(LISTINGS)==PackageManager.PERMISSION_GRANTED;
         boolean exists=true;try{context.getPackageManager().getPermissionInfo(LISTINGS,0);}catch(PackageManager.NameNotFoundException e){exists=false;}   // no TV provider (not a TV): no Watch Next to ask for
         if(listings)for(Item i:watchNext(context))if(items.size()<SLOTS&&seen.add(i.key)){items.add(i);}
         HashSet<String> withPrograms=new HashSet<>();for(Item i:items)withPrograms.add(i.pkg);
         int room=SLOTS-items.size()-(listings||!exists?0:1);
-        for(String pkg:recent(context)){
+        HashMap<String,Long> lastUsed=new HashMap<>();
+        for(String pkg:recent(context,lastUsed)){
             if(room<=0)break;if(withPrograms.contains(pkg))continue;
             MainActivity.App a=host.app(pkg);if(a==null)continue;
             Item i=new Item();i.app=true;i.pkg=pkg;i.key="app:"+pkg;i.title=a.label;
-            long at=lastUsed.containsKey(pkg)?lastUsed.get(pkg):0;i.line=at>0?ago(at):"Uso reciente";i.detail=at>0?"Abierta "+ago(at).toLowerCase(Locale.forLanguageTag("es-MX")):"Uso reciente";
+            long at=lastUsed.containsKey(pkg)?lastUsed.get(pkg):0;i.line=at>0?ago(at):"Recently used";i.detail=at>0?opened(at):"Recently used";
             items.add(i);room--;
         }
-        if(!listings&&exists){Item i=new Item();i.allow=true;i.key="allow";i.title="Seguir viendo";i.line="Permitir acceso";i.detail="Permite que Luma lea la lista Seguir viendo que tus apps comparten con Android TV.";items.add(i);}
+        if(!listings&&exists){Item i=new Item();i.allow=true;i.key="allow";i.title="Continue watching";i.line="Allow access";i.detail="Allow Luma to read the Continue watching list that your apps share with Android TV.";items.add(i);}
         return items;
     }
     /** Android TV's Watch Next programmes, most recently watched first. */
@@ -87,22 +94,22 @@ final class UpNextWidget extends Widget {
             List<String> pkgs=new ArrayList<>(),titles=new ArrayList<>();for(Object[] r:rows){pkgs.add((String)r[2]);titles.add((String)r[3]);}
             for(int k:WatchNext.pick(pkgs,titles,PER_APP,SLOTS)){Object[] r=rows.get(k);
                 Item i=new Item();i.pkg=(String)r[2];i.key="tv:"+r[1];i.title=r[3]==null?host.app(i.pkg).label:(String)r[3];i.art=(String)r[7];
-                try{if(r[8]!=null)i.intent=Intent.parseUri((String)r[8],Intent.URI_INTENT_SCHEME);}catch(Exception ignored){}
+                try{if(r[8]!=null)i.intent=safe(Intent.parseUri((String)r[8],Intent.URI_INTENT_SCHEME),i.pkg);}catch(Exception ignored){}
                 long pos=(Long)r[9],dur=(Long)r[10];if(dur>0&&pos>0)i.progress=Math.max(.03f,Math.min(1,pos/(float)dur));
-                String episode=r[5]!=null&&r[6]!=null?"T"+r[5]+" E"+r[6]:r[6]!=null?"Episodio "+r[6]:"";
-                String state=dur>0&&pos>0?left(dur-pos):((Integer)r[11]==1?"Siguiente episodio":(Integer)r[11]==2?"Nuevo":(Integer)r[11]==3?"En tu lista":"");
+                String episode=r[5]!=null&&r[6]!=null?L.f("S{0} E{1}",r[5],r[6]):r[6]!=null?L.f("Episode {0}",r[6]):"";
+                String state=dur>0&&pos>0?left(dur-pos):L.t((Integer)r[11]==1?"Next episode":(Integer)r[11]==2?"New":(Integer)r[11]==3?"Watchlist":"");
                 String app=host.app(i.pkg).label;
                 i.line=join(episode.isEmpty()?state:episode,app);
-                i.detail=join(join(episode,r[4]==null?"":(String)r[4]),join(state,"en "+app));
+                i.detail=join(join(episode,r[4]==null?"":(String)r[4]),join(state,L.f("in {0}",app)));
                 out.add(i);
             }
         }catch(RuntimeException ignored){/* the provider can refuse a query; Up Next then shows recent apps */}
         return out;
     }
-    final HashMap<String,Long> lastUsed=new HashMap<>();
-    /** Recently used apps: usage access when granted, else Luma's own record of the apps it opened. */
-    private ArrayList<String> recent(Context context){
-        ArrayList<String> out=new ArrayList<>();lastUsed.clear();long now=System.currentTimeMillis();
+    /** Recently used apps: usage access when granted, else Luma's own record of the apps it opened. lastUsed
+     *  receives when each was last used; it is the caller's own map, as two loads can run at once. */
+    private ArrayList<String> recent(Context context,HashMap<String,Long> lastUsed){
+        ArrayList<String> out=new ArrayList<>();long now=System.currentTimeMillis();
         try{
             AppOpsManager ops=(AppOpsManager)context.getSystemService(Context.APP_OPS_SERVICE);
             if(ops.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS,Process.myUid(),context.getPackageName())==AppOpsManager.MODE_ALLOWED){
@@ -118,19 +125,38 @@ final class UpNextWidget extends Widget {
         }
         return out;
     }
+    /** A Watch Next link may only open its own app: no selector, no handed-over URI permissions. Any app can write
+     *  these rows, so a link aimed at another package (Luma's private screens, say) falls back to opening the app. */
+    static Intent safe(Intent intent,String pkg){
+        intent.setSelector(null);
+        intent.setFlags(intent.getFlags()&~(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION|Intent.FLAG_GRANT_PREFIX_URI_PERMISSION));
+        if(intent.getComponent()!=null&&!pkg.equals(intent.getComponent().getPackageName()))return null;
+        if(intent.getPackage()!=null&&!pkg.equals(intent.getPackage()))return null;
+        if(intent.getComponent()==null)intent.setPackage(pkg);
+        return intent;
+    }
     private static boolean skip(Context c,String pkg){return HIDDEN.contains(pkg)||pkg.equals(c.getPackageName())||pkg.startsWith("com.android.")||pkg.startsWith("com.google.android.tv")||pkg.equals("com.google.android.katniss")||pkg.contains("launcher")||pkg.contains("setupwraith");}
     static String join(String a,String b){return a==null||a.isEmpty()?(b==null?"":b):b==null||b.isEmpty()?a:a+" · "+b;}
-    static String left(long ms){long m=Math.max(1,ms/60000);return (m==1?"Queda ":"Quedan ")+(m<60?m+" min":m/60+" h"+(m%60>0?" "+m%60+" min":""));}
-    static String ago(long at){long m=Math.max(0,(System.currentTimeMillis()-at)/60000);if(m<2)return "Justo ahora";if(m<60)return "Hace "+m+" min";if(m<1440)return "Hace "+m/60+" h";long d=m/1440;return d==1?"Ayer":"Hace "+d+" días";}
+    static String left(long ms){long m=Math.max(1,ms/60000);return m<60?L.p(m,"1 min left","{0} min left"):m%60>0?L.f("{0} h {1} min left",m/60,m%60):L.p(m/60,"1 h left","{0} h left");}
+    static String ago(long at){long m=Math.max(0,(System.currentTimeMillis()-at)/60000);if(m<2)return L.t("Just now");if(m<60)return L.p(m,"1 min ago","{0} min ago");if(m<1440)return L.p(m/60,"1 h ago","{0} h ago");long d=m/1440;return d==1?L.t("Yesterday"):L.p(d,"1 day ago","{0} days ago");}
+    /** "Opened 5 min ago", as one phrase: some languages put the time first. */
+    static String opened(long at){long m=Math.max(0,(System.currentTimeMillis()-at)/60000);if(m<2)return L.t("Opened just now");if(m<60)return L.p(m,"Opened 1 min ago","Opened {0} min ago");if(m<1440)return L.p(m/60,"Opened 1 h ago","Opened {0} h ago");long d=m/1440;return d==1?L.t("Opened yesterday"):L.p(d,"Opened 1 day ago","Opened {0} days ago");}
 
     /** Rebuilds the cards only when the list changed, and keeps focus on the same slot. */
     private void show(ArrayList<Item> items){
-        StringBuilder key=new StringBuilder();for(Item i:items)key.append(i.key).append('|').append(i.line).append('|').append(i.progress).append(';');
-        if(key.toString().equals(shown)||!isAttachedToWindow())return;shown=key.toString();
+        // Only a change of programmes or progress rebuilds the cards; "5 min ago" ticking on updates the text in place,
+        // so a focused card keeps its focus and its lift.
+        StringBuilder key=new StringBuilder();for(Item i:items)key.append(i.key).append('|').append(i.app?"":i.line).append('|').append(i.progress).append(';');
+        if(!isAttachedToWindow())return;
+        all=items;
+        if(key.toString().equals(shown)){
+            for(int s=0;s<Math.min(items.size(),cards.getChildCount());s++){Object tag=cards.getChildAt(s).getTag();String line=items.get(s).line==null?"":items.get(s).line;if(tag instanceof TextView&&!line.contentEquals(((TextView)tag).getText()))((TextView)tag).setText(line);}
+            return;
+        }
+        shown=key.toString();
         int focusedSlot=-1;for(int s=0;s<cards.getChildCount();s++)if(cards.getChildAt(s).hasFocus())focusedSlot=s;
         cards.removeAllViews();
         empty.setVisibility(items.isEmpty()?VISIBLE:GONE);
-        all=items;
         for(int s=0;s<Math.min(SHOWN,items.size());s++)cards.addView(card(items.get(s),s),pos(cardW,cardH+46,PAD+s*(cardW+GAP_X),CARD_Y));
         if(items.size()>SHOWN)cards.addView(more(),pos(MORE_W,cardH,PAD+SHOWN*(cardW+GAP_X),CARD_Y));
         if(focusedSlot>=0&&cards.getChildCount()>0)cards.getChildAt(Math.min(focusedSlot,cards.getChildCount()-1)).requestFocus();
@@ -143,7 +169,7 @@ final class UpNextWidget extends Widget {
         cell.addView(face,pos(cardW,cardH,0,0));
         if(item.allow){
             Glyph g=new Glyph(c).kind("tv").color(ink(0xD9));face.addView(g,pos(30,30,(cardW-30)/2,cardH/2-24));
-            TextView t=text("Permitir acceso",12,ink(0xD9),"sans-serif-medium");t.setGravity(Gravity.CENTER);face.addView(t,pos(cardW,16,0,cardH/2+12));
+            TextView t=text("Allow access",12,ink(0xD9),"sans-serif-medium");t.setGravity(Gravity.CENTER);face.addView(t,pos(cardW,16,0,cardH/2+12));
         } else if(item.app){
             View art=host.art(item.pkg);if(art!=null)face.addView(art,new LayoutParams(-1,-1));
         } else {
@@ -157,8 +183,8 @@ final class UpNextWidget extends Widget {
             }
         }
         GradientDrawable rim=round(Color.TRANSPARENT,12);rim.setStroke(px(1.2f),0xF0FFFFFF);rim.setAlpha(0);face.setForeground(rim);
-        TextView title=text(item.title,13,ink(0xF2),"sans-serif-medium");cell.addView(title,pos(cardW,17,1,cardH+9));
-        TextView line=text(item.line==null?"":item.line,11.5f,ink(0x99),"sans-serif");cell.addView(line,pos(cardW,15,1,cardH+28));
+        TextView title=text(L.v(item.title),13,ink(0xF2),"sans-serif-medium");cell.addView(title,pos(cardW,17,1,cardH+9));
+        TextView line=text(item.line==null?"":item.line,11.5f,ink(0x99),"sans-serif");cell.addView(line,pos(cardW,15,1,cardH+28));cell.setTag(line);
         face.setPivotX(px(cardW/2));face.setPivotY(px(cardH/2));
         cell.setFocusable(true);cell.setFocusableInTouchMode(true);cell.setSoundEffectsEnabled(false);cell.setContentDescription(item.title);
         cell.setOnFocusChangeListener((v,f)->{
@@ -167,7 +193,7 @@ final class UpNextWidget extends Widget {
                 title.animate().translationY(f?px(5):0).setDuration(300).setInterpolator(ease).start();line.animate().translationY(f?px(5):0).setDuration(300).setInterpolator(ease).start();}
             else{face.setScaleX(s);face.setScaleY(s);}
             face.setElevation(px(f?14:2));rim.setAlpha(f?220:0);cell.setTranslationZ(px(f?20:0));
-            if(f){host.hero("upnext:"+item.key,item.title,item.detail);}
+            if(f){host.hero("upnext:"+item.key,item.title,item.detail);host.step(slot);}
         });
         cell.setOnClickListener(v->{host.open();press(face,1.08f);open(item);});
         return cell;
@@ -184,7 +210,7 @@ final class UpNextWidget extends Widget {
         FrameLayout o=host.overlay();int cols=4,rows=(all.size()+cols-1)/cols;float cellH=cardH+60,pw=PAD*2+cols*cardW+(cols-1)*GAP_X*2,ph=64+rows*cellH+8;
         FrameLayout panel=new FrameLayout(getContext());panel.setBackground(round(0xF51C1C1E,24));panel.setElevation(px(24));panel.setClipChildren(false);
         LayoutParams lp=new LayoutParams(px(pw),px(ph));lp.gravity=Gravity.CENTER;o.addView(panel,lp);
-        panel.addView(text("Seguir viendo",20,Color.WHITE,"sans-serif-medium"),pos(pw-48,26,24,22));
+        panel.addView(text("Continue watching",20,Color.WHITE,"sans-serif-medium"),pos(pw-48,26,24,22));
         View first=null;
         for(int i=0;i<all.size();i++){final Item item=all.get(i);
             View cell=card(item,i);cell.setOnClickListener(v->{host.closeOverlay();host.open();open(item);});
@@ -206,17 +232,18 @@ final class UpNextWidget extends Widget {
     /** Loads a poster off the main thread (content:, android.resource: or https: links), scaled to the card. */
     private void loadPoster(String link,ImageView view,View fallback){
         Bitmap cached=posters.get(link);if(cached!=null){view.setImageBitmap(cached);if(fallback!=null)fallback.setVisibility(INVISIBLE);return;}
-        final Context context=getContext().getApplicationContext();final int width=px(cardW)*2;
+        final Context context=getContext().getApplicationContext();final int width=Math.round(px(cardW)*1.25f);
         WidgetBoard.IO.execute(()->{
             Bitmap b=null;
             try{
                 byte[] data=read(context,link);
                 BitmapFactory.Options o=new BitmapFactory.Options();o.inJustDecodeBounds=true;BitmapFactory.decodeByteArray(data,0,data.length,o);
                 int sample=1;while(o.outWidth/(sample*2)>=width)sample*=2;
-                o=new BitmapFactory.Options();o.inSampleSize=sample;b=BitmapFactory.decodeByteArray(data,0,data.length,o);
+                // Posters are opaque: 16-bit pixels halve their memory, and the card shows them scaled down anyway.
+                o=new BitmapFactory.Options();o.inSampleSize=sample;o.inPreferredConfig=Bitmap.Config.RGB_565;b=BitmapFactory.decodeByteArray(data,0,data.length,o);
             }catch(Exception|OutOfMemoryError ignored){}
             final Bitmap result=b;
-            if(result!=null)view.post(()->{synchronized(posters){posters.put(link,result);}view.setImageBitmap(result);view.setAlpha(0f);view.animate().alpha(1).setDuration(motion()?320:0).withEndAction(()->{if(fallback!=null)fallback.setVisibility(INVISIBLE);}).start();});
+            if(result!=null)view.post(()->{posters.put(link,result);view.setImageBitmap(result);view.setAlpha(0f);view.animate().alpha(1).setDuration(motion()?320:0).withEndAction(()->{if(fallback!=null)fallback.setVisibility(INVISIBLE);}).start();});
         });
     }
     private static byte[] read(Context context,String link)throws Exception{

@@ -32,9 +32,9 @@ abstract class Widget extends FrameLayout {
     int focusFill(){return light()?0xFF1D1D1F:0xFAFFFFFF;}
     int focusInk(){return light()?Color.WHITE:0xFF1D1D1F;}
     int restFill(){return light()?0x99FFFFFF:0x1AFFFFFF;}
-    LayoutParams pos(float width,float height,float x,float y){LayoutParams p=new LayoutParams(width<0?(int)width:px(width),height<0?(int)height:px(height));p.leftMargin=px(x);p.topMargin=px(y);return p;}
-    TextView text(String value,float size,int color,String family){
-        TextView t=new TextView(getContext());t.setText(value);t.setTextColor(color);t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,px(size));
+    LayoutParams pos(float width,float height,float x,float y){LayoutParams p=new LayoutParams(width<0?(int)width:px(width),height<0?(int)height:px(height));p.setMarginStart(px(x));p.topMargin=px(y);return p;}
+    TextView text(CharSequence value,float size,int color,String family){
+        TextView t=Lang.text(getContext());t.setText(value);t.setTextColor(color);t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,px(size));
         t.setTypeface(Typeface.create(family,Typeface.NORMAL));t.setIncludeFontPadding(false);t.setSingleLine(true);t.setEllipsize(android.text.TextUtils.TruncateAt.END);return t;
     }
     GradientDrawable round(int color,float radius){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(px(radius));return d;}
@@ -46,7 +46,7 @@ abstract class Widget extends FrameLayout {
             paint.accept(f);v.animate().cancel();float s=f?scale:1;
             if(motion())v.animate().scaleX(s).scaleY(s).setDuration(f?460:300).setInterpolator(f?spring:ease).start();else{v.setScaleX(s);v.setScaleY(s);}
             v.setElevation(px(f?12:0));
-            if(f){String[] h=hero.get();host.hero(h[0],h[1],h[2]);}
+            if(f){String[] h=hero.get();host.hero(h[0],h[1],h[2]);host.step(index);}
         });
         v.setOnClickListener(view->{host.open();press(v,scale);click.run();});
         paint.accept(false);
@@ -71,7 +71,7 @@ abstract class Widget extends FrameLayout {
             glyph.color(on?Color.WHITE:focused?focusInk():ink(0xE6));
             name.setTextColor(focused?focusInk():ink(0xF2));state.setTextColor(focused?(focusInk()&0x00FFFFFF|0xA6000000):ink(0x99));
         }
-        void set(String status,String hero,boolean active){if(!status.contentEquals(state.getText()))state.setText(status);detail=hero;if(active!=on){on=active;paint();}}
+        void set(String status,String hero,boolean active){if(!L.t(status).contentEquals(state.getText()))state.setText(status);detail=hero;if(active!=on){on=active;paint();}}
     }
     void press(View v,float scale){
         if(!motion())return;v.animate().cancel();

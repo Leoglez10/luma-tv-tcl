@@ -26,7 +26,7 @@ import java.util.*;
  *  listener, so Luma declares one (MediaListener) that reads no notifications; the user allows it once. */
 final class NowPlayingWidget extends Widget {
     static final String[] MUSIC={"com.spotify.tv.android","com.google.android.youtube.tvmusic","com.soundcloud.android","com.apple.android.music","deezer.android.tv","com.amazon.music.tv","com.aspiro.tidal","ru.yandex.music","com.google.android.youtube.tv"};
-    static final float PAD=18,ART=104,TX=136,CTRL_Y=130;
+    static final float PAD=18,ART=104,TX=136,CTRL_Y=130,COVER=300;
     final Handler handler=new Handler(Looper.getMainLooper());
     final MediaSessionManager sessions;
     final ComponentName listener;
@@ -63,15 +63,15 @@ final class NowPlayingWidget extends Widget {
         title=text("",17,ink(0xFF),"sans-serif-medium");addView(title,pos(tw,22,TX,40));
         artist=text("",13,ink(0xB3),"sans-serif");addView(artist,pos(tw,17,TX,66));
         track=new View(context);track.setBackground(round(ink(0x26),1.5f));addView(track,pos(tw,3,TX,96));
-        fill=new View(context);fill.setBackground(round(ink(0xD9),1.5f));fill.setPivotX(0);addView(fill,pos(tw,3,TX,96));
+        fill=new View(context);fill.setBackground(round(ink(0xD9),1.5f));fill.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->v.setPivotX(L.rtl()?r-l:0));addView(fill,pos(tw,3,TX,96));
         elapsed=text("",10.5f,ink(0x80),"sans-serif");addView(elapsed,pos(60,13,TX,104));
-        remaining=text("",10.5f,ink(0x80),"sans-serif");remaining.setGravity(Gravity.RIGHT);addView(remaining,pos(60,13,w-PAD-60,104));
+        remaining=text("",10.5f,ink(0x80),"sans-serif");remaining.setGravity(Gravity.END);addView(remaining,pos(60,13,w-PAD-60,104));
         prev=button("previous",34,TX-4,CTRL_Y+4,0,()->{if(controller!=null)controller.getTransportControls().skipToPrevious();});
         play=button("play",42,TX+38,CTRL_Y,1,()->{if(Promo.on){Promo.toggle();render();return;}if(controller==null)return;if(playing())controller.getTransportControls().pause();else controller.getTransportControls().play();});
         next=button("next",34,TX+88,CTRL_Y+4,2,()->{if(controller!=null)controller.getTransportControls().skipToNext();});
         expand=button("expand",34,TX+130,CTRL_Y+4,3,this::openFull);
         playGlyph=(Glyph)play.getChildAt(1);
-        openPill=pill("Abrir",3,()->{if(controller!=null)host.launch(controller.getPackageName());});
+        openPill=pill("Open",3,()->{if(controller!=null)host.launch(controller.getPackageName());});
         // Right-aligned by layout, not by translation: focus search goes by layout position.
         LayoutParams op=new LayoutParams(-2,px(32));op.gravity=Gravity.TOP|Gravity.RIGHT;op.rightMargin=px(PAD);op.topMargin=px(CTRL_Y+5);addView(openPill,op);
         shortcuts=new LinearLayout(context);shortcuts.setClipChildren(false);shortcuts.setClipToPadding(false);addView(shortcuts,pos(tw+10,34,TX-4,CTRL_Y+4));
@@ -130,21 +130,21 @@ final class NowPlayingWidget extends Widget {
         shortcuts.setVisibility(has?GONE:VISIBLE);
         if(has){
             MediaMetadata m=controller.getMetadata();String pkg=controller.getPackageName();
-            source.setText(appName(pkg).toUpperCase(Locale.ENGLISH));title.setText(titleOf(controller));
+            source.setText(L.v(appName(pkg).toUpperCase(Lang.locale())));title.setText(L.v(titleOf(controller)));
             CharSequence a=m.getText(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE);if(a==null)a=m.getText(MediaMetadata.METADATA_KEY_ARTIST);if(a==null)a=m.getText(MediaMetadata.METADATA_KEY_ALBUM);
             artist.setText(a==null?"":a);
             long actions=controller.getPlaybackState()==null?~0L:controller.getPlaybackState().getActions();
             prev.setAlpha((actions&PlaybackState.ACTION_SKIP_TO_PREVIOUS)!=0?1:.4f);next.setAlpha((actions&PlaybackState.ACTION_SKIP_TO_NEXT)!=0?1:.4f);
             playGlyph.kind(playing()?"pause":"play");
-            openPill.setText("Abrir "+appName(pkg));
+            openPill.setText(L.f("Open {0}",appName(pkg)));
             artwork(m);progress();
             if(full!=null)full.update();
             handler.removeCallbacks(tick);if(active&&playing())handler.postDelayed(tick,1000);
         } else {
             if(full!=null&&full.open()){host.closeOverlay();full=null;}
-            artKey="";artImage.setImageDrawable(null);source.setText("REPRODUCIENDO");
-            title.setText(access?"No se reproduce nada":"Ve lo que se reproduce");
-            artist.setText(access?"La música que pongas en esta TV aparece aquí.":"Permite a Luma acceder a las notificaciones.");
+            artKey="";artImage.setImageDrawable(null);source.setText("NOW PLAYING");
+            title.setText(access?"Nothing playing":"See what's playing");
+            artist.setText(access?"Music you play on this TV appears here.":"Allow notification access for Luma.");
             fillShortcuts();
         }
         if(focused!=null&&(focused.getVisibility()!=VISIBLE||focused.getParent()==null||!focused.isShown())){View first=firstControl();if(first!=null)first.requestFocus();}
@@ -155,8 +155,8 @@ final class NowPlayingWidget extends Widget {
         shortcuts.setVisibility(GONE);prev.setAlpha(1);next.setAlpha(1);
         source.setText(Promo.SOURCE.toUpperCase(Locale.ENGLISH));title.setText(Promo.SONG);artist.setText(Promo.ARTIST);
         playGlyph.kind(Promo.playing?"pause":"play");
-        openPill.setText("Abrir "+Promo.SOURCE);
-        if(!artKey.equals("promo")){artKey="promo";fade(Promo.artwork(px(ART)*2));}
+        openPill.setText(L.f("Open {0}",Promo.SOURCE));
+        if(!artKey.equals("promo:"+Promo.SONG)){artKey="promo:"+Promo.SONG;fade(Promo.artwork(px(ART)*2));}
         progress();
         handler.removeCallbacks(tick);if(active&&Promo.playing)handler.postDelayed(tick,1000);
     }
@@ -169,10 +169,10 @@ final class NowPlayingWidget extends Widget {
         String key=String.join(",",apps);if(key.equals(shortcutKey))return;shortcutKey=key;
         boolean hadFocus=shortcuts.hasFocus();shortcuts.removeAllViews();
         for(int i=0;i<apps.size();i++){final String pkg=apps.get(i);
-            String[] hero=pkg.equals("@allow")?null:new String[]{"music:open:"+pkg,appName(pkg),"Abre "+appName(pkg)+" y pon algo. Aparecerá aquí, con reproducir, pausar y saltar."};
-            TextView p=pill(pkg.equals("@allow")?"Permitir acceso":appName(pkg),i,hero,()->{
+            String[] hero=pkg.equals("@allow")?null:new String[]{"music:open:"+pkg,appName(pkg),L.f("Open {0} and start something. It will show up here, with play, pause and skip.",appName(pkg))};
+            TextView p=pill(pkg.equals("@allow")?"Allow access":appName(pkg),i,hero,()->{
                 if(pkg.equals("@allow"))host.start(new Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS"));else host.launch(pkg);});
-            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,px(32));lp.rightMargin=px(8);lp.topMargin=px(1);shortcuts.addView(p,lp);}
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,px(32));lp.setMarginEnd(px(8));lp.topMargin=px(1);shortcuts.addView(p,lp);}
         if(hadFocus&&shortcuts.getChildCount()>0)shortcuts.getChildAt(0).requestFocus();
     }
     private void progress(){
@@ -197,7 +197,11 @@ final class NowPlayingWidget extends Widget {
         final String url=link;final Context context=getContext().getApplicationContext();
         WidgetBoard.IO.execute(()->{Bitmap loaded=null;
             try{InputStream in;if(url.startsWith("http")){HttpURLConnection c=(HttpURLConnection)new URL(url).openConnection();c.setConnectTimeout(6000);c.setReadTimeout(8000);in=c.getInputStream();}else in=context.getContentResolver().openInputStream(Uri.parse(url));
-                try(InputStream s=in){BitmapFactory.Options o=new BitmapFactory.Options();o.inPreferredConfig=Bitmap.Config.RGB_565;loaded=BitmapFactory.decodeStream(s,null,o);}}catch(Exception|OutOfMemoryError ignored){}
+                // Covers can be 3000 px square: decode only as much as the full-screen player's cover shows.
+                byte[] data;try(InputStream s=in;java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream()){byte[] buf=new byte[16384];int n;while((n=s.read(buf))>0&&out.size()<8_000_000)out.write(buf,0,n);data=out.toByteArray();}
+                BitmapFactory.Options o=new BitmapFactory.Options();o.inJustDecodeBounds=true;BitmapFactory.decodeByteArray(data,0,data.length,o);
+                int want=px(COVER),sample=1;while(Math.min(o.outWidth,o.outHeight)/(sample*2)>=want)sample*=2;
+                o=new BitmapFactory.Options();o.inSampleSize=sample;o.inPreferredConfig=Bitmap.Config.RGB_565;loaded=BitmapFactory.decodeByteArray(data,0,data.length,o);}catch(Exception|OutOfMemoryError ignored){}
             final Bitmap result=loaded;if(result!=null)post(()->{if(url.equals(artKey))fade(result);});});
     }
     private void fade(Bitmap b){artImage.setImageBitmap(b);if(motion()){artImage.setAlpha(0f);artImage.animate().alpha(1).setDuration(300).start();}if(full!=null)full.art(b);}
@@ -222,7 +226,7 @@ final class NowPlayingWidget extends Widget {
             if(android.os.Build.VERSION.SDK_INT>=31)backdrop.setRenderEffect(RenderEffect.createBlurEffect(px(40),px(40),Shader.TileMode.CLAMP));
             View shade=new View(c);shade.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,new int[]{0x99000000,0x66000000,0xB3000000}));root.addView(shade,new LayoutParams(-1,-1));
             FrameLayout frame=new FrameLayout(c);frame.setClipToOutline(true);frame.setBackground(round(0x33FFFFFF,22));frame.setElevation(px(30));
-            cover.setScaleType(ImageView.ScaleType.CENTER_CROP);frame.addView(cover,new LayoutParams(-1,-1));root.addView(frame,pos(300,300,90,120));
+            cover.setScaleType(ImageView.ScaleType.CENTER_CROP);frame.addView(cover,new LayoutParams(-1,-1));root.addView(frame,pos(COVER,COVER,90,120));
             float tx=440,tw=440;
             app=text("",12,0xB3FFFFFF,"sans-serif-medium");app.setLetterSpacing(.12f);root.addView(app,pos(tw,16,tx,150));
             song=text("",38,Color.WHITE,"sans-serif-medium");song.setLetterSpacing(-.02f);root.addView(song,pos(tw,48,tx,172));
@@ -252,7 +256,7 @@ final class NowPlayingWidget extends Widget {
         void art(Bitmap b){cover.setImageBitmap(b);backdrop.setImageBitmap(b);}
         void update(){
             if(!open())return;
-            song.setText(title.getText());by.setText(artist.getText());app.setText(source.getText());
+            song.setText(L.v(title.getText().toString()));by.setText(L.v(artist.getText().toString()));app.setText(L.v(source.getText().toString()));
             playIcon.kind(playing()?"pause":"play");
             clock.setText(new java.text.SimpleDateFormat("HH:mm",Locale.getDefault()).format(new Date()));
             handler.removeCallbacks(idle);if(!playing())handler.postDelayed(idle,60000);
@@ -262,7 +266,7 @@ final class NowPlayingWidget extends Widget {
     private String[] hero(){
         if(Promo.on)return new String[]{"music:promo",Promo.SONG,Promo.ARTIST+" · "+Promo.SOURCE};
         if(controller!=null&&!titleOf(controller).isEmpty())return new String[]{"music:"+titleOf(controller),titleOf(controller),UpNextWidget.join(artist.getText().toString(),appName(controller.getPackageName()))};
-        return access?new String[]{"music:none","Reproduciendo","Pon música en una app y contrólala desde Inicio."}:new String[]{"music:allow","Reproduciendo","Permite el acceso a las notificaciones para que Luma muestre y controle la música que suena en esta TV. Luma no lee tus notificaciones."};
+        return access?new String[]{"music:none","Now Playing","Start music in an app and control it from Home."}:new String[]{"music:allow","Now Playing","Allow notification access so Luma can show and control the music playing on this TV. Luma does not read your notifications."};
     }
     @Override protected void onDetachedFromWindow(){setActive(false);handler.removeCallbacksAndMessages(null);super.onDetachedFromWindow();}
 }
