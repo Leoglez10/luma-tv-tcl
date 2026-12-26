@@ -305,16 +305,20 @@ public final class MainActivity extends Activity {
     /* ---------- App drawer: every app below the favourites, reached with Down (fork) ---------- */
     /** The shelf's scroll view starts at DRAWER_Y, under the tab bar, and pads its favourites down to their place on
      *  Home. Scrolling it opens the drawer: the rest of Home follows the scroll and fades. */
-    private static final float DRAWER_Y=88,SHELF_ROW=112;
-    private float drawerOpen;private AppGrid grid=new AppGrid(6,0);private ObjectAnimator drawerMove;
+    private static final float DRAWER_Y=88,SHELF_ROW=112,HEADING=50,ROW_REST=190;
+    private float drawerOpen;private AppGrid grid=new AppGrid();private ObjectAnimator drawerMove;
     /** The smaller layouts keep the Apps tab. */
     private boolean drawer(){return !Promo.on&&homeLayout()<=SIX_APPS;}
     private void scrollDrawer(int row){
-        // The first two rows of the drawer fit without moving further; the favourites bring Home back.
-        int to=row==0?0:px(drawerOpen+Math.max(0,row-2)*SHELF_ROW);
+        // The row in focus rests at one height, with its heading and the row before it above; the favourites bring Home back.
+        int to=row==0?0:px(drawerOpen+Math.max(0,16+row*SHELF_ROW+grid.headings(row)*HEADING-ROW_REST));
         if(drawerMove!=null)drawerMove.cancel();
         if(!motion()){scroll.scrollTo(0,to);return;}
         drawerMove=ObjectAnimator.ofInt(scroll,"scrollY",scroll.getScrollY(),to);drawerMove.setDuration(420);drawerMove.setInterpolator(ease);drawerMove.start();
+    }
+    private int category(App app){return prefs.getInt("category_"+app.pkg,AppCategory.of(app.pkg,app.category));}
+    private void chooseCategory(App app){
+        menu("Categoría",AppCategory.NAMES,category(app),choice->{prefs.edit().putInt("category_"+app.pkg,choice).apply();selectedPackage=app.pkg;showPage(page,true);});
     }
     private void drawerMoved(int y){
         float open=Math.min(1,y/(float)px(drawerOpen));
@@ -542,9 +546,9 @@ public final class MainActivity extends Activity {
                     try {
                         long updated=pm.getPackageInfo(pkg,0).lastUpdateTime;
                         String label=info.loadLabel(pm).toString();
-                        App known=reusable.get(pkg);
+                        App known=reusable.get(pkg);if(known!=null)known.category=info.activityInfo.applicationInfo.category;
                         if(known!=null&&known.updatedAt==updated&&known.label.equals(label)){found.add(known);continue;}
-                        App app = new App(); app.pkg=pkg;app.label=label;app.updatedAt=updated;art++;
+                        App app = new App(); app.pkg=pkg;app.category=info.activityInfo.applicationInfo.category;app.label=label;app.updatedAt=updated;art++;
                         app.icon=bitmap(info.loadIcon(pm), 120, 120);
                         app.color=colorFor(pkg);
                         app.description=descriptionFor(pkg);
@@ -694,7 +698,7 @@ public final class MainActivity extends Activity {
         scroll.addView(rows,new ScrollView.LayoutParams(-1,-2));
         if(drawer){
             drawerOpen=388-lift-DRAWER_Y;
-            rows.setPadding(px(48),px(drawerOpen+16),px(48),px(100)); // room for the last row to stop where the others dorows.setMinimumHeight(px(drawerOpen)+px(540-DRAWER_Y));
+            rows.setPadding(px(48),px(drawerOpen+16),px(48),px(ROW_REST)); // room for the last row to stop where the others dorows.setMinimumHeight(px(drawerOpen)+px(540-DRAWER_Y));
             scroll.setOnScrollChangeListener((v,x,y,oldX,oldY)->drawerMoved(y));
             // Below the widgets, so a tap from the phone remote still reaches them.
             content.addView(scroll,0,pos(960,540-DRAWER_Y,0,DRAWER_Y));
@@ -706,19 +710,24 @@ public final class MainActivity extends Activity {
     private void renderAppShelf(boolean focus){
         boolean home=page.equals("home"),compact=compactHome(),drawer=home&&drawer();
         ArrayList<App> list=visibleApps(!home);
-        int favourites=list.isEmpty()?AppGrid.COLUMNS:list.size();
-        // The drawer has every app: those hidden from Home come last, never in the favourites' row.
-        if(drawer&&loaded)for(App app:visibleApps(true))if(!list.contains(app))list.add(app);
+        int[] sizes={list.size()};
+        if(drawer&&loaded){
+            // Below the favourites, every other app by category, those hidden from Home included.
+            while(list.size()>AppGrid.COLUMNS)list.remove(list.size()-1);
+            ArrayList<App> rest=visibleApps(true);rest.removeAll(list);
+            sizes=new int[1+AppCategory.NAMES.length];sizes[0]=list.size();
+            for(int c=0;c<AppCategory.NAMES.length;c++)for(App app:rest)if(category(app)==c){list.add(app);sizes[1+c]++;}
+        }
         if(compact){
             // The first three favourites, in the order set with Hold OK.
             while(list.size()>3)list.remove(list.size()-1);
         }
-        int count=home&&!drawer?Math.min(6,list.size()):list.size();
-        AppGrid next=new AppGrid(favourites,count);
-        int kept=tiles.size();boolean same=kept>0&&kept<=count&&grid.first==next.first;
+        if(home&&!(drawer&&loaded))sizes[0]=Math.min(AppGrid.COLUMNS,list.size());
+        AppGrid next=new AppGrid(sizes);
+        int count=next.count,kept=tiles.size();boolean same=kept>0&&(next.extend(grid)||next.same(grid));
         for(int i=0;same&&i<kept;i++)same=tiles.get(i).app==list.get(i);
         if(same&&kept==count)return;
-        if(same&&next.col(kept)==0){
+        if(same){
             // A cold start shows the favourites from the cache; the rest joins below without touching them.
             grid=next;addAppRows(list,next.row(kept));return;
         }
@@ -746,7 +755,11 @@ public final class MainActivity extends Activity {
             // Apps don't overlap: a fading row needs no off-screen copy of itself on every frame.
             LinearLayout row=new LinearLayout(this){@Override public boolean hasOverlappingRendering(){return false;}}; row.setOrientation(LinearLayout.HORIZONTAL);
             row.setClipChildren(false); row.setClipToPadding(false); row.setGravity(Gravity.TOP);
-            int start=grid.start(r),end=r+1<grid.rows()?grid.start(r+1):grid.count;
+            int start=grid.start(r),end=grid.end(r);
+            if(grid.heading(r)){
+                TextView heading=text(L.v(AppCategory.NAMES[grid.section(r)-1]),15,ink(0xD9),"sans-serif-medium");heading.setTag("heading");heading.setGravity(Gravity.BOTTOM);heading.setPadding(0,0,0,px(12));shadow(heading,6);
+                heading.setAlpha(.5f);rows.addView(heading,new LinearLayout.LayoutParams(-1,px(HEADING)));
+            }
             for (int i=start;i<end;i++) {
                 Tile tile=new Tile(list.get(i),i);
                 LinearLayout.LayoutParams tp=new LinearLayout.LayoutParams(px(132),px(108));
@@ -770,7 +783,7 @@ public final class MainActivity extends Activity {
         if(page.equals("settings")) {
             Object tag=content.getTag();if(tag instanceof ArrayList)for(Object row:(ArrayList<?>)tag)if(row instanceof View)entering.add((View)row);
         } else {
-            for(int i=0;i<rows.getChildCount();i++)if(rows.getChildAt(i) instanceof TextView)entering.add(rows.getChildAt(i));
+            for(int i=0;i<rows.getChildCount();i++)if(rows.getChildAt(i) instanceof TextView&&rows.getChildAt(i).getTag()==null)entering.add(rows.getChildAt(i));
             entering.addAll(tiles.subList(0,Math.min(12,tiles.size()))); // the rest is off screen
         }
         for(int i=0;i<entering.size();i++) {
@@ -1297,14 +1310,21 @@ public final class MainActivity extends Activity {
 
     private void appMenu(App app) {
         Set<String> hidden=new HashSet<>(prefs.getStringSet("hidden",Collections.emptySet()));
-        String[] choices=new String[]{"Open","Move to first position","Move left","Move right",hidden.contains(app.pkg)?"Show on Home":"Hide from Home","App info"};
-        menu(app.label,choices,-1,index-> {
+        ArrayList<String> choices=new ArrayList<>(Arrays.asList("Open","Move to first position","Move left","Move right",hidden.contains(app.pkg)?"Show on Home":"Hide from Home","App info"));
+        if(drawer())choices.add("Cambiar categoría");
+        // Left and right are the neighbours on screen: in the drawer, the apps of the same category.
+        List<App> peers=visibleApps(!page.equals("home"));
+        for(Tile t:tiles)if(t.app==app&&page.equals("home")&&grid.section(grid.row(t.index))>0){
+            peers=new ArrayList<>();for(Tile o:tiles)if(grid.section(grid.row(o.index))==grid.section(grid.row(t.index)))peers.add(o.app);
+        }
+        final List<App> row=peers;
+        menu(app.label,choices.toArray(new String[0]),-1,index-> {
+            if (index==6) { chooseCategory(app); return; }
             if (index==0) { launch(app); return; }
             if (index==5) { startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:"+app.pkg))); return; }
-            ArrayList<String> ids=order(); int current=ids.indexOf(app.pkg);
+            ArrayList<String> ids=order(); int at=row.indexOf(app),to=index==2?at-1:at+1;
             if (index==1) { ids.remove(app.pkg); ids.add(0,app.pkg); hidden.remove(app.pkg); }
-            if (index==2 && current>0) Collections.swap(ids,current,current-1);
-            if (index==3 && current<ids.size()-1) Collections.swap(ids,current,current+1);
+            if ((index==2||index==3) && at>=0 && to>=0 && to<row.size()) Collections.swap(ids,ids.indexOf(app.pkg),ids.indexOf(row.get(to).pkg));
             if (index==4) { if (hidden.contains(app.pkg)) hidden.remove(app.pkg); else hidden.add(app.pkg); }
             prefs.edit().putString("order",String.join(",",ids)).putStringSet("hidden",hidden).apply();
             saveHomeArt();
@@ -2582,7 +2602,7 @@ public final class MainActivity extends Activity {
     private static boolean wallpaperFixed(int style){HolidayArt art=holidayArt(style);return art!=null&&art.snow!=SNOW_SKY;}
     private static int wallpaperThumb(int style){HolidayArt art=holidayArt(style);return art!=null?art.thumb:THUMBS[everyday(style)];}
     private static String wallpaperName(int style){HolidayArt art=holidayArt(style);return art!=null?art.name:WALLPAPERS[everyday(style)];}
-    static final class App {String pkg,label,description,tag;Bitmap icon,banner;int color;long updatedAt;}
+    static final class App {String pkg,label,description,tag;Bitmap icon,banner;int color,category=-1;long updatedAt;}
     private int colorFor(String pkg) {
         if(pkg.contains("youtube.tv"))return 0xFFF6F5F5;
         if(pkg.contains("netflix"))return 0xFF141414;
