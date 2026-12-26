@@ -208,9 +208,9 @@ final class UpNextWidget extends Widget {
     /** Every card, four to a row, over a dimmed Home; Back closes it. */
     private void openAll(){
         FrameLayout o=host.overlay();int cols=4,rows=(all.size()+cols-1)/cols;float cellH=cardH+60,pw=PAD*2+cols*cardW+(cols-1)*GAP_X*2,ph=64+rows*cellH+8;
-        FrameLayout panel=new FrameLayout(getContext());panel.setBackground(round(0xF51C1C1E,24));panel.setElevation(px(24));panel.setClipChildren(false);
+        FrameLayout panel=new FrameLayout(getContext());panel.setBackground(round(light()?0xF5F2F2F7:0xF51C1C1E,24));panel.setElevation(px(24));panel.setClipChildren(false);
         LayoutParams lp=new LayoutParams(px(pw),px(ph));lp.gravity=Gravity.CENTER;o.addView(panel,lp);
-        panel.addView(text("Continue watching",20,Color.WHITE,"sans-serif-medium"),pos(pw-48,26,24,22));
+        panel.addView(text("Continue watching",20,ink(0xFF),"sans-serif-medium"),pos(pw-48,26,24,22));
         View first=null;
         for(int i=0;i<all.size();i++){final Item item=all.get(i);
             View cell=card(item,i);cell.setOnClickListener(v->{host.closeOverlay();host.open();open(item);});

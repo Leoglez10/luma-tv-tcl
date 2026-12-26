@@ -71,7 +71,8 @@ final class NowPlayingWidget extends Widget {
         next=button("next",34,TX+88,CTRL_Y+4,2,()->{if(controller!=null)controller.getTransportControls().skipToNext();});
         expand=button("expand",34,TX+130,CTRL_Y+4,3,this::openFull);
         playGlyph=(Glyph)play.getChildAt(1);
-        openPill=pill("Open",3,()->{if(controller!=null)host.launch(controller.getPackageName());});
+        // Fork: just "Open": the app is named above, and a long name would cover the expand button.
+        openPill=pill("Open",4,()->{if(controller!=null)host.launch(controller.getPackageName());});
         // Right-aligned by layout, not by translation: focus search goes by layout position.
         LayoutParams op=new LayoutParams(-2,px(32));op.gravity=Gravity.TOP|Gravity.RIGHT;op.rightMargin=px(PAD);op.topMargin=px(CTRL_Y+5);addView(openPill,op);
         shortcuts=new LinearLayout(context);shortcuts.setClipChildren(false);shortcuts.setClipToPadding(false);addView(shortcuts,pos(tw+10,34,TX-4,CTRL_Y+4));
@@ -136,7 +137,6 @@ final class NowPlayingWidget extends Widget {
             long actions=controller.getPlaybackState()==null?~0L:controller.getPlaybackState().getActions();
             prev.setAlpha((actions&PlaybackState.ACTION_SKIP_TO_PREVIOUS)!=0?1:.4f);next.setAlpha((actions&PlaybackState.ACTION_SKIP_TO_NEXT)!=0?1:.4f);
             playGlyph.kind(playing()?"pause":"play");
-            openPill.setText(L.f("Open {0}",appName(pkg)));
             artwork(m);progress();
             if(full!=null)full.update();
             handler.removeCallbacks(tick);if(active&&playing())handler.postDelayed(tick,1000);
@@ -155,7 +155,6 @@ final class NowPlayingWidget extends Widget {
         shortcuts.setVisibility(GONE);prev.setAlpha(1);next.setAlpha(1);
         source.setText(Promo.SOURCE.toUpperCase(Locale.ENGLISH));title.setText(Promo.SONG);artist.setText(Promo.ARTIST);
         playGlyph.kind(Promo.playing?"pause":"play");
-        openPill.setText(L.f("Open {0}",Promo.SOURCE));
         if(!artKey.equals("promo:"+Promo.SONG)){artKey="promo:"+Promo.SONG;fade(Promo.artwork(px(ART)*2));}
         progress();
         handler.removeCallbacks(tick);if(active&&Promo.playing)handler.postDelayed(tick,1000);
@@ -232,7 +231,7 @@ final class NowPlayingWidget extends Widget {
             song=text("",38,Color.WHITE,"sans-serif-medium");song.setLetterSpacing(-.02f);root.addView(song,pos(tw,48,tx,172));
             by=text("",20,0xCCFFFFFF,"sans-serif");root.addView(by,pos(tw,26,tx,226));
             bar=new View(c);bar.setBackground(round(0x40FFFFFF,2));root.addView(bar,pos(tw,4,tx,286));
-            barFill=new View(c);barFill.setBackground(round(Color.WHITE,2));barFill.setPivotX(0);root.addView(barFill,pos(tw,4,tx,286));
+            barFill=new View(c);barFill.setBackground(round(Color.WHITE,2));barFill.setPivotX(0);barFill.setScaleX(0);root.addView(barFill,pos(tw,4,tx,286));
             from=text("",12,0x99FFFFFF,"sans-serif");root.addView(from,pos(80,16,tx,298));
             to=text("",12,0x99FFFFFF,"sans-serif");to.setGravity(Gravity.RIGHT);root.addView(to,pos(80,16,tx+tw-80,298));
             clock=text("",18,0xCCFFFFFF,"sans-serif-medium");clock.setGravity(Gravity.RIGHT);root.addView(clock,pos(120,24,960-48-120,36));
